@@ -575,7 +575,7 @@ function viewResumen(){
     ch+='<div class="empty">Todavía no hay ingreso en '+ymLabel(ym)+'. Cuando llegue a tu cuenta, el reparto se calcula solo.</div>';
   }
   blocks.chart=ch+'</section>';
-  var h=segHTML()+blocks.hero+blocks.accts+blocks.chart;
+  var h=segHTML()+blocks.accts+blocks.hero+blocks.chart;
   if(state.mode==='demo')h+='<p class="note"><button class="linkbtn" data-action="reset">Restablecer datos de ejemplo</button></p>';
   return h;
 }
