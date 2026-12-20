@@ -403,6 +403,7 @@ function goalOf(t){
 }
 function goalSpent(g,ym){return TX.filter(function(t){var x=goalOf(t);return x&&x.id===g.id&&t.ym<=ym;}).reduce(function(s,t){return s+t.amount;},0);}
 function catOf(t){if(Object.prototype.hasOwnProperty.call(state.cats,t.id))return state.cats[t.id];var g=goalOf(t);return g?g.cat:(t.cat||null);}
+function expOf(ym){return TX.filter(function(t){return t.ym===ym&&t.type==='out';}).reduce(function(s,t){return s+t.amount;},0);}
 function spentFor(id,ym){return TX.filter(function(t){return t.ym===ym&&t.type==='out'&&catOf(t)===id;}).reduce(function(s,t){return s+t.amount;},0);}
 function firstMonth(){return TX.reduce(function(m,t){return t.ym<m?t.ym:m;},TX.length?'9999-99':'2026-09');}
 function monthsUpTo(ym){var out=[],m=firstMonth();while(m<=ym){out.push(m);m=shiftYm(m,1);}return out;}
@@ -572,7 +573,9 @@ function viewResumen(){
     ch+='<div class="empty">Todavía no hay ingreso en '+ymLabel(ym)+'. Cuando llegue a tu cuenta, el reparto se calcula solo.</div>';
   }
   blocks.chart=ch+'</section>';
-  var h=segHTML()+blocks.hero+blocks.accts+blocks.chart;
+  var mname=MESES[+ym.slice(5)-1].toLowerCase();
+  blocks.totals='<div class="stat-row"><div class="card stat"><span class="label">Ingreso recibido</span><div class="v num">'+eur(inc)+'</div><div class="sub">en '+mname+'</div></div><div class="card stat"><span class="label">Gastos totales</span><div class="v num">'+eur(expOf(ym))+'</div><div class="sub">en '+mname+'</div></div></div>';
+  var h=segHTML()+blocks.totals+blocks.hero+blocks.accts+blocks.chart;
   if(state.mode==='demo')h+='<p class="note"><button class="linkbtn" data-action="reset">Restablecer datos de ejemplo</button></p>';
   return h;
 }
