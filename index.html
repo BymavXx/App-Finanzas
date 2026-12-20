@@ -1,5 +1,5 @@
 <title>Cuentas claras</title>
-<meta name="claude:search" content="Prototipo de app móvil de finanzas personales. Muestra el saldo de una cuenta de ahorro y otra de gasto, un gráfico de queso con el reparto del ingreso mensual (ahorro fijo del 50 %, gastos fijos, viajes, imprevistos, ocio y gastos), listas de gastos e ingresos por mes y año, una pestaña de gastos fijos editables y otra de objetivos con plazo. Datos de ejemplo.">
+<meta name="claude:search" content="Prototipo de app móvil de finanzas personales. Muestra el saldo de una cuenta de ahorro y otra de gasto, un gráfico de queso con el reparto del ingreso mensual (ahorro fijo de 700 €, gastos fijos, viajes, imprevistos, ocio y gastos), listas de gastos e ingresos por mes y año, una pestaña de gastos fijos editables y otra de objetivos con plazo. Datos de ejemplo.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -296,7 +296,7 @@ nav.tabs button[hidden]{display:none}
 (function(){
 'use strict';
 var KEY='cuentas-claras-prototipo-v2';
-var SAVE_PCT=50;
+var SAVE_BASE=700,LEIS_CAP=200;
 var MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 var MES3=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 var DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
@@ -378,16 +378,17 @@ function plural(n,s,p){return n+' '+(n===1?s:p);}
 function planFor(ym){var best=state.plans[0];state.plans.forEach(function(p){if(p.from<=ym&&p.from>=best.from)best=p;});return best;}
 function incomeOf(ym){return TX.filter(function(t){return t.ym===ym&&t.type==='in';}).reduce(function(s,t){return s+t.amount;},0);}
 function fixedTotal(plan){return plan.fixedItems.reduce(function(s,i){return s+(+i.amount||0);},0);}
-/* Ahorro = 50 % del ingreso + extra. Fijos = cantidad fija. El resto ("dinero libre") se reparte por % y "Ocio y gastos" se lleva lo que sobra. */
+/* Del ingreso se restan los fijos. Ahorro = 700 € fijos + extra. Con lo que queda ("dinero libre") se reparte por % y "Ocio y gastos" se lleva el resto, con un tope de 200 € al mes. Lo que pase del tope queda sin asignar. */
 function calc(ym){
   var plan=planFor(ym),inc=incomeOf(ym),ft=fixedTotal(plan);
-  var save=inc>0?inc*SAVE_PCT/100+(+plan.extra||0):0,fijos=inc>0?ft:0;
+  var fijos=inc>0?ft:0,save=inc>0?Math.min(SAVE_BASE+(+plan.extra||0),Math.max(0,inc-ft)):0,afterFixed=inc>0?inc-fijos:0;
   var rawFree=inc>0?inc-save-fijos:0,free=Math.max(0,rawFree);
   var pctSum=plan.slices.filter(function(s){return s.kind==='pct';}).reduce(function(s,x){return s+(+x.value||0);},0);
   var items=plan.slices.map(function(s){
-    var a=s.kind==='save'?save:s.kind==='fixed'?fijos:s.kind==='pct'?free*(+s.value||0)/100:free*Math.max(0,100-pctSum)/100;
+    var a=s.kind==='save'?save:s.kind==='fixed'?fijos:s.kind==='pct'?free*(+s.value||0)/100:Math.min(LEIS_CAP,free*Math.max(0,100-pctSum)/100);
     return {id:s.id,name:s.name,color:s.color,kind:s.kind,value:s.value,amount:a};});
-  return {plan:plan,inc:inc,save:save,fijos:fijos,rawFree:rawFree,free:free,pctSum:pctSum,items:items,fixedTotal:ft};
+  var restRaw=free*Math.max(0,100-pctSum)/100,restItem=items.find(function(i){return i.kind==='rest';}),unassigned=restItem?Math.max(0,restRaw-restItem.amount):0;
+  return {afterFixed:afterFixed,unassigned:unassigned,plan:plan,inc:inc,save:save,fijos:fijos,rawFree:rawFree,free:free,pctSum:pctSum,items:items,fixedTotal:ft};
 }
 function dateOf(t){return t.ym+'-'+String(t.day).padStart(2,'0');}
 function todayStr(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
@@ -441,9 +442,9 @@ function goalGroups(ym){
 function leftText(n){return n>1?'Faltan '+n+' meses':n===1?'Falta 1 mes':n===0?'Plazo este mes':'Plazo vencido';}
 
 /* ---------- gráfico de queso ---------- */
-function pieSVG(items,denom,inc,selId){
-  var W=358,H=340,cx=173,cy=150,R=135,sum=items.reduce(function(s,i){return s+i.amount;},0);
-  if(!sum||!inc){return '<svg class="pie" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Sin ingreso este mes"><circle cx="'+cx+'" cy="'+cy+'" r="'+R+'" fill="var(--surface-2)"/><text class="pie-in" x="'+cx+'" y="'+(cy+8)+'" text-anchor="middle" style="fill:var(--ink-2)">Ingreso 0 €</text></svg>';}
+function pieSVG(items,denom,inc,selId,exp){
+  var W=358,H=352,cx=173,cy=150,R=135,sum=items.reduce(function(s,i){return s+i.amount;},0);
+  if(!sum||!inc){return '<svg class="pie" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Sin ingreso este mes"><circle cx="'+cx+'" cy="'+cy+'" r="'+R+'" fill="var(--surface-2)"/><text class="pie-in" x="'+cx+'" y="'+(H-36)+'" text-anchor="middle"><tspan class="pie-in-l">Ingreso </tspan><tspan class="pie-in-v">0 €</tspan></text><text class="pie-in" x="'+cx+'" y="'+(H-14)+'" text-anchor="middle"><tspan class="pie-in-l">Gastos </tspan><tspan class="pie-in-v">'+eur(exp||0)+'</tspan></text></svg>';}
   var vis=items.filter(function(i){return i.amount>0;}),k,body='',txt='',a0;
   function P(a,rad,ox,oy){return (cx+ox+rad*Math.sin(a)).toFixed(1)+' '+(cy+oy-rad*Math.cos(a)).toFixed(1);}
   /* gira el queso para que los trozos pequeños queden a la derecha y se lean */
@@ -459,19 +460,20 @@ function pieSVG(items,denom,inc,selId){
     else{var lg=(a1-a0)>Math.PI?1:0;
       body+='<path class="seg" '+at+' style="fill:'+it.color+'" d="M'+(cx+ox).toFixed(1)+' '+(cy+oy).toFixed(1)+' L'+P(a0,R,ox,oy)+' A'+R+' '+R+' 0 '+lg+' 1 '+P(a1,R,ox,oy)+' Z"/>';}
     var rr=(a1-a0)>0.7?R*0.62:R*0.76,tx=cx+ox+rr*Math.sin(am),ty=cy+oy-rr*Math.cos(am);
-    txt+='<text class="pie-pct" x="'+tx.toFixed(1)+'" y="'+(ty+5.5).toFixed(1)+'" text-anchor="middle">'+pc(share)+' %</text>';
+    if((a1-a0)>0.22)txt+='<text class="pie-pct" x="'+tx.toFixed(1)+'" y="'+(ty+5.5).toFixed(1)+'" text-anchor="middle">'+pc(share)+' %</text>';
     a0=a1;
   });
-  return '<svg class="pie" viewBox="0 0 '+W+' '+H+'" role="group" aria-label="Reparto del ingreso del mes">'+body+txt+
-    '<text class="pie-in" x="'+cx+'" y="'+(H-14)+'" text-anchor="middle"><tspan class="pie-in-l">Ingreso </tspan><tspan class="pie-in-v">'+eur(inc)+'</tspan></text></svg>';
+  return '<svg class="pie" viewBox="0 0 '+W+' '+H+'" role="group" aria-label="Reparto del ingreso del mes. Ingreso '+eur(inc)+', gastos '+eur(exp||0)+'">'+body+txt+
+    '<text class="pie-in" x="'+cx+'" y="'+(H-36)+'" text-anchor="middle"><tspan class="pie-in-l">Ingreso </tspan><tspan class="pie-in-v">'+eur(inc)+'</tspan></text><text class="pie-in" x="'+cx+'" y="'+(H-14)+'" text-anchor="middle"><tspan class="pie-in-l">Gastos </tspan><tspan class="pie-in-v">'+eur(exp||0)+'</tspan></text></svg>';
 }
 function chipsHTML(items,selId){
   return '<div class="chips" role="group" aria-label="Qué es cada color">'+items.map(function(it){
     return '<button class="pchip" data-action="pick-slice" data-id="'+esc(it.id)+'" aria-pressed="'+(it.id===selId)+'"><span class="dot sq" style="background:'+it.color+'"></span>'+esc(it.name)+'</button>';}).join('')+'</div>';
 }
-function sliceCard(c,ym,id,denom){
-  var it=c.items.find(function(i){return i.id===id;});
+function sliceCard(c,ym,id,denom,list){
+  var it=(list||c.items).find(function(i){return i.id===id;});
   if(!it)return '<p class="sub pie-hint">Toca un trozo para ver su detalle</p>';
+  if(it.kind==='extra')return '<div class="slicecard"><div class="sc-h"><span class="dot sq" style="background:'+it.color+'"></span><b>'+esc(it.name)+'</b><span class="sub">'+pc(denom?it.amount/denom*100:0)+' % del ingreso</span></div><div class="sc-n"><div><span class="label">Este mes</span><div class="v num">'+eur(it.amount)+'</div></div></div><div class="sub">Es lo que supera el tope de '+eur(LEIS_CAP)+' de Ocio y gastos. Puedes añadirlo a ahorro extra o subir algún porcentaje.</div></div>';
   var ac=accum(id,ym),priv=(it.kind==='save'||it.kind==='fixed')&&!ui.group,share=denom?it.amount/denom*100:0;
   return '<div class="slicecard"><div class="sc-h"><span class="dot sq" style="background:'+it.color+'"></span><b>'+esc(it.name)+'</b><span class="sub">'+pc(share)+' % del ingreso</span></div>'+
     '<div class="sc-n"><div><span class="label">Este mes</span><div class="v num">'+(priv?MASK:eur(it.amount))+'</div></div><div><span class="label">Acumulado</span><div class="v num">'+(priv?MASK:eur(ac.total))+'</div></div></div>'+
@@ -494,10 +496,10 @@ function periodSheetHTML(y){
    '<div class="mgrid">'+MES3.map(function(m,i){var ym=y+'-'+String(i+1).padStart(2,'0');return '<button class="mbtn" data-action="pick-month" data-ym="'+ym+'" aria-pressed="'+(ym===state.ym)+'">'+m+'</button>';}).join('')+'</div>';
 }
 function sliceSub(it,c){
-  if(it.kind==='save')return SAVE_PCT+' % del ingreso'+((+c.plan.extra)>0?' + '+eur(+c.plan.extra)+' extra':'');
+  if(it.kind==='save')return eur(SAVE_BASE)+' fijos'+((+c.plan.extra)>0?' + '+eur(+c.plan.extra)+' extra':'');
   if(it.kind==='fixed')return 'Cantidad fija · '+plural(c.plan.fixedItems.length,'pago','pagos');
   if(it.kind==='pct')return pc(it.value)+' % del dinero libre';
-  return 'El resto del dinero libre ('+pc(Math.max(0,100-c.pctSum))+' %)';
+  return 'El resto del dinero libre, con un tope de '+eur(LEIS_CAP)+' al mes';
 }
 /* lo que queda para gastar, restando cada gasto */
 function leisureCard(c,ym){
@@ -551,16 +553,16 @@ function viewAnio(){
 function viewResumen(){
   if(state.view==='ano')return segHTML()+viewAnio();
   var ym=state.ym,c=calc(ym),inc=c.inc,denom=Math.max(inc,c.items.reduce(function(s,i){return s+i.amount;},0))||1;
-  var bal=balances(ym),blocks={};
+  var bal=balances(ym),blocks={},exp=expOf(ym);
+  var pieItems=c.items.concat(c.unassigned>0.005?[{id:'sobra',name:'Sin asignar',color:'#8A94A3',kind:'extra',amount:c.unassigned}]:[]);
   blocks.hero=leisureCard(c,ym);
   blocks.accts='<section class="card accts"><div><div class="label-row"><span class="label">Ahorro</span>'+eyeBtn('card','el saldo de ahorro')+'</div><div class="amt num">'+(ui.card?eur(bal.ahorro):MASK)+'</div></div>'+
      '<div><div class="label-row"><span class="label">En cuenta</span></div><div class="amt num"'+(bal.gasto<0?' style="color:var(--warn)"':'')+'>'+eur(bal.gasto)+'</div></div></section>';
-  if(!c.items.some(function(i){return i.id===state.sel&&i.amount>0;}))state.sel=null;
-  var ch='<section class="card"><div class="head-row"><h2>Reparto del mes</h2><button class="linkbtn strong" data-action="edit-plan">Editar</button></div>'+pieSVG(c.items,denom,inc,state.sel);
+  if(!pieItems.some(function(i){return i.id===state.sel&&i.amount>0;}))state.sel=null;
+  var ch='<section class="card"><div class="head-row"><h2>Reparto del mes</h2><button class="linkbtn strong" data-action="edit-plan">Editar</button></div>'+pieSVG(pieItems,denom,inc,state.sel,exp);
   if(inc>0){
-    if(!c.items.some(function(i){return i.id===state.sel;}))state.sel=null;
-    ch+=chipsHTML(c.items,state.sel)+sliceCard(c,ym,state.sel,denom);
-    ch+='<div class="freeline'+(c.rawFree<0?' neg':'')+'">Dinero disponible tras pagos fijos: <b>'+eur(c.rawFree)+'</b></div>';
+    ch+=chipsHTML(pieItems,state.sel)+sliceCard(c,ym,state.sel,denom,pieItems);
+    ch+='<div class="freeline'+(c.afterFixed<0?' neg':'')+'">Dinero disponible tras pagos fijos: <b>'+eur(c.afterFixed)+'</b></div>';
     var legendRow=function(it){
       var sp=spentFor(it.id,ym),bar='';
       if(sp>0&&it.amount>0){var w=Math.min(100,sp/it.amount*100),over=sp>it.amount;
@@ -573,9 +575,7 @@ function viewResumen(){
     ch+='<div class="empty">Todavía no hay ingreso en '+ymLabel(ym)+'. Cuando llegue a tu cuenta, el reparto se calcula solo.</div>';
   }
   blocks.chart=ch+'</section>';
-  var mname=MESES[+ym.slice(5)-1].toLowerCase();
-  blocks.totals='<div class="stat-row"><div class="card stat"><span class="label">Ingreso recibido</span><div class="v num">'+eur(inc)+'</div><div class="sub">en '+mname+'</div></div><div class="card stat"><span class="label">Gastos totales</span><div class="v num">'+eur(expOf(ym))+'</div><div class="sub">en '+mname+'</div></div></div>';
-  var h=segHTML()+blocks.totals+blocks.hero+blocks.accts+blocks.chart;
+  var h=segHTML()+blocks.hero+blocks.accts+blocks.chart;
   if(state.mode==='demo')h+='<p class="note"><button class="linkbtn" data-action="reset">Restablecer datos de ejemplo</button></p>';
   return h;
 }
@@ -848,12 +848,12 @@ function sheetEdit(){
      '<button class="x" data-action="rm-slice" data-i="'+i+'" aria-label="Quitar '+esc(s.name)+'">×</button></div>';}).join('');
   var rest=plan.slices.find(function(s){return s.kind==='rest';});
   $('#sheet').innerHTML='<div class="sheet-h"><h2>Editar reparto</h2><button class="x" data-action="close-sheet" aria-label="Cerrar">×</button></div>'+
-   '<div class="lock"><span class="lt"><span class="dot" style="background:'+plan.slices[0].color+'"></span><span><b>Ahorro: '+SAVE_PCT+' % del ingreso</b><br><span class="sub">Este porcentaje no se puede cambiar.</span></span></span></div>'+
-   '<div class="field"><label for="extraIn" class="sub">Ahorro extra al mes</label><span class="inwrap" style="width:130px"><input id="extraIn" class="in num" type="number" min="0" step="10" inputmode="decimal" value="'+draft.extra+'"><span>€</span></span></div>'+
+   '<div class="lock"><span class="lt"><span class="dot" style="background:'+plan.slices[0].color+'"></span><span><b>Ahorro: '+eur(SAVE_BASE)+' fijos al mes</b><br><span class="sub">Esta cantidad no se puede cambiar.</span></span></span></div>'+
+   '<div class="field"><label for="extraIn" class="sub">Ahorro extra este mes (paga extra, etc.)</label><span class="inwrap" style="width:130px"><input id="extraIn" class="in num" type="number" min="0" step="10" inputmode="decimal" value="'+draft.extra+'"><span>€</span></span></div>'+
    '<div class="lock"><span class="lt"><span class="dot" style="background:#5E6E80"></span><span><b>Gastos fijos: '+eur(fixedTotal(plan))+' al mes</b><br><span class="sub">Cantidad fija, sin porcentaje.</span></span></span><button class="btn" data-action="go-fijos">Modificar</button></div>'+
    '<div class="label">Reparto del dinero libre</div>'+
    '<div style="display:flex;flex-direction:column;gap:8px">'+rows+
-   '<div class="erow rest"><span class="dot" style="background:'+(rest?rest.color:'#4F9DDE')+'"></span><span><b>'+esc(rest?rest.name:'Ocio y gastos')+'</b> <span class="sub">recibe el resto</span></span><b class="num" id="restPct"></b></div></div>'+
+   '<div class="erow rest"><span class="dot" style="background:'+(rest?rest.color:'#4F9DDE')+'"></span><span><b>'+esc(rest?rest.name:'Ocio y gastos')+'</b> <span class="sub">recibe el resto, máx. '+eur(LEIS_CAP)+'</span></span><b class="num" id="restPct"></b></div></div>'+
    '<button class="btn ghost" data-action="add-slice" style="align-self:flex-start">+ Añadir trozo</button>'+
    '<div class="sum" id="sum"></div>'+
    '<div class="note">Los cambios se aplican desde '+ymLabel(state.ym)+'. Los meses anteriores conservan su reparto.</div>'+
@@ -866,7 +866,7 @@ function updateSum(){
   $('#restPct').textContent=pc(Math.max(0,rest))+' %';
   var pill=ok?'<span class="pill ok">Reparto correcto</span>':'<span class="pill bad">'+(rest<0?'Te pasas '+pc(-rest)+' %':'Revisa los valores')+'</span>';
   var plan=planFor(state.ym),inc=incomeOf(state.ym),txt='';
-  if(inc>0){var free=inc-(inc*SAVE_PCT/100+ex)-fixedTotal(plan);txt='Con el ingreso de este mes ('+eur(inc)+'), el dinero libre sería <b class="num">'+eur(free)+'</b>';}
+  if(inc>0){var ft2=fixedTotal(plan),sv=Math.min(SAVE_BASE+ex,Math.max(0,inc-ft2)),free=inc-sv-ft2,rr=Math.max(0,free)*Math.max(0,rest)/100;txt='Con el ingreso de este mes ('+eur(inc)+'), el dinero libre sería <b class="num">'+eur(free)+'</b>'+(rr>LEIS_CAP?'. Lo que pase de '+eur(LEIS_CAP)+' en Ocio y gastos queda sin asignar ('+eur(rr-LEIS_CAP)+').':'');}
   $('#sum').innerHTML='<span class="sub">'+txt+'</span>'+pill;
   $('#savePlan').disabled=!ok;
 }
