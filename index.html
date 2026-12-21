@@ -1081,7 +1081,7 @@ function openOnboarding(cancelable){
   lastFocus=document.activeElement;$('#overlay').hidden=false;wizRender();
 }
 function wizRender(focusSel){
-  var w=wiz,st=w.step,h='<div class="sheet-h"><h2>'+(st===0?'Vamos a configurar tu app':WSTEPS[st])+'</h2>'+(w.cancelable?'<button class="x" data-action="wiz-cancel" aria-label="Cerrar">×</button>':'')+'</div>'+
+  var w=wiz,st=w.step,h='<div class="sheet-h"><h2>'+(st===0?'Vamos a configurar tu app':WSTEPS[st])+'</h2>'+''+'</div>'+
     '<div class="wsteps" aria-label="Paso '+(st+1)+' de '+WSTEPS.length+'">'+WSTEPS.map(function(_,i){return '<i class="'+(i<=st?'on':'')+'"></i>';}).join('')+'</div>'+
     '<div class="label">Paso '+(st+1)+' de '+WSTEPS.length+(st===0?' · '+WSTEPS[0]:'')+'</div>';
   if(st===0){
@@ -1094,7 +1094,7 @@ function wizRender(focusSel){
        '<div class="field"><label class="sub" for="wb'+i+'">Saldo actual</label><span class="inwrap" style="width:140px"><input id="wb'+i+'" class="in num" data-w="acc-saldo" data-i="'+i+'" type="number" step="0.01" inputmode="decimal" placeholder="'+(a.bal!=null?String(a.bal):'0')+'" value="'+esc(a.saldo)+'"><span>€</span></span></div>'+
        '<div class="field"><label class="btn">'+(a.tx?'Cambiar extracto':'Subir extracto (CSV)')+'<input type="file" class="wcsv" data-i="'+i+'" accept=".csv,.txt,text/csv,text/plain" hidden></label>'+info+'</div></div>';}).join('')+
      '<div class="sub" id="wErr" style="color:var(--warn)" hidden></div>'+
-     '<div class="note">De las cuentas de día a día se cogen los ingresos y gastos. De las de ahorro solo el saldo, porque la app ya calcula lo que apartas. Si no subes ningún extracto, verás datos de ejemplo hasta que lo importes desde Datos. Todo se queda en este dispositivo.</div>';
+     '<div class="note">De las cuentas de día a día se cogen los ingresos y gastos. De las de ahorro solo el saldo, porque la app ya calcula lo que apartas. El extracto es obligatorio en las cuentas de día a día. Todo se queda en este dispositivo.</div>';
   }else if(st===1){
     h+='<div class="sub">¿Tienes gastos fijos cada mes, como alquiler, luz o seguros? Se restan del ingreso antes de repartir.</div>'+
      '<div class="segc" role="group" aria-label="Gastos fijos"><button data-action="wiz-hasfx" data-v="1" aria-pressed="'+w.hasFixed+'">Sí, tengo</button><button data-action="wiz-hasfx" data-v="0" aria-pressed="'+!w.hasFixed+'">No tengo</button></div>';
@@ -1121,10 +1121,36 @@ function wizRender(focusSel){
      '<button class="btn ghost" data-action="wiz-addpart" style="align-self:flex-start">+ Añadir parte</button>'+
      '<div class="sum" id="wSum"></div>';
   }
+  h+='<div class="pill bad" id="wReq" role="status" style="white-space:normal;border-radius:10px;padding:8px 12px" hidden></div>';
   h+='<div class="actions">'+(st>0?'<button class="btn" data-action="wiz-back">Atrás</button>':'')+'<button class="btn primary" id="wNext" data-action="wiz-next">'+(st===WSTEPS.length-1?'Empezar':'Siguiente')+'</button></div>';
   $('#sheet').innerHTML=h;
-  if(st===2)saveCheck();if(st===3)wizSum();
+  if(st===2)saveCheck();if(st===3)wizSum();wizGate();
   var f=focusSel?$('#sheet').querySelector(focusSel):null;if(f){f.focus();if(f.select)f.select();}else $('#sheet').scrollTop=0;
+}
+function wizMissing(){
+  var w=wiz;
+  if(w.step===0){
+    for(var i=0;i<w.accounts.length;i++){var a=w.accounts[i];
+      if(!(a.name||'').trim())return 'Ponle nombre a la cuenta '+(i+1)+'.';
+      if(a.kind==='gasto'&&!a.tx)return 'Sube el extracto (CSV) de «'+a.name.trim()+'». Es obligatorio en las cuentas de día a día.';
+      if(isNaN(parseFloat(a.saldo))&&a.bal==null)return 'Falta el saldo actual de «'+a.name.trim()+'». Escríbelo o sube un extracto que lo incluya.';}
+    if(!w.accounts.some(function(a){return a.kind==='gasto';}))return 'Necesitas al menos una cuenta de día a día, que es de donde salen tus ingresos y gastos.';
+  }else if(w.step===1&&w.hasFixed){
+    if(!w.fixed.length)return 'Añade al menos un gasto fijo, o marca «No tengo».';
+    for(var j=0;j<w.fixed.length;j++){var f=w.fixed[j];
+      if(!(f.name||'').trim())return 'Ponle nombre al gasto fijo '+(j+1)+'.';
+      if(!((+f.amount||0)>0))return 'Pon el importe de «'+f.name.trim()+'» o quítalo.';}
+  }else if(w.step===3){
+    if(w.leis.on&&(!(w.leis.name||'').trim()||!((+w.leis.value||0)>0)))return 'Pon nombre y cantidad a «Ocio y gastos», o quítalo.';
+    for(var k=0;k<w.parts.length;k++){if(!(w.parts[k].name||'').trim())return 'Ponle nombre a la parte '+(k+1)+'.';}
+  }
+  return '';
+}
+function wizGate(){
+  if(!wiz)return true;var m=wizMissing(),e=$('#wReq'),b=$('#wNext');
+  if(e){e.textContent=m;e.hidden=!m;}
+  var ok=!m;if(ok&&wiz.step===2)ok=saveCheck();if(ok&&wiz.step===3)ok=wizSum();
+  if(b)b.disabled=!ok;return ok;
 }
 function wizFixedTotal(){return wiz.fixed.reduce(function(a,f){return a+(Math.max(0,+f.amount||0));},0);}
 function wizSum(){
@@ -1133,7 +1159,7 @@ function wizSum(){
   var b=$('#wNext');if(b)b.disabled=!ok;return ok;
 }
 function wizNext(){
-  var w=wiz;
+  var w=wiz;if(!wizGate())return;
   if(w.step===2&&!saveCheck())return;
   if(w.step===3){if(wizSum())wizFinish();return;}
   w.step++;wizRender();
@@ -1355,7 +1381,8 @@ document.addEventListener('click',function(e){
   else if(a==='rep-fill'){var SS=sal();if(SS.rep.length){SS.rep[0].pct=(+SS.rep[0].pct||0)+Math.max(0,100-repUsed(-1));persist();render();}}
   else if(a==='rep-rm'){sal().rep.splice(+el.dataset.i,1);persist();render();}
   else if(a==='sal-reset'){state.sal=defaultSal();persist();render();toast('Calculadora reiniciada');}
-  else if(a==='setup-again'){closeSheet();openOnboarding(true);}
+  else if(a==='setup-again'){confirmSheet('¿Volver a configurar la app?','Se borrará todo lo que tienes en este dispositivo: movimientos, cuentas, reparto, gastos fijos, objetivos, simulación y categorías. Después tendrás que configurarla desde cero. Si quieres conservar algo, descarga antes una copia en Datos.','do-reset-all','Borrar todo y configurar');}
+  else if(a==='do-reset-all'){try{localStorage.removeItem(KEY);localStorage.removeItem(UIKEY);}catch(x){}location.reload();}
   else if(a==='raise-ask'){askRaise();}
   else if(a==='raise-yes'){doRaise();}
   else if(a==='edit-plan'){openEdit();}
@@ -1404,13 +1431,13 @@ document.addEventListener('input',function(e){
     if(t.dataset.r==='range'&&v>=mx-0.5)v=mx;
     if(t.dataset.r==='eur'&&net>0&&(mx-v)*net/100<1)v=mx;
     R.pct=Math.max(0,Math.min(mx,Math.round(v*10000)/10000));repRefresh();return;}
-  if(saveDraft&&t.id==='saveIn'){saveDraft.value=t.value;saveCheck();return;}
+  if(saveDraft&&t.id==='saveIn'){saveDraft.value=t.value;saveCheck();if(wiz)wizGate();return;}
   if(wiz&&t.dataset.w){var w=t.dataset.w,ix=+t.dataset.i;
     if(w==='acc-name')wiz.accounts[ix].name=t.value;else if(w==='acc-saldo')wiz.accounts[ix].saldo=t.value;
     else if(w==='fx-name')wiz.fixed[ix].name=t.value;else if(w==='fx-amount'){wiz.fixed[ix].amount=t.value;var ft=$('#wFxT');if(ft)ft.textContent=eur(wizFixedTotal());}
     else if(w==='leis-name')wiz.leis.name=t.value;else if(w==='leis-value'){wiz.leis.value=t.value;wizSum();}
     else if(w==='part-name')wiz.parts[ix].name=t.value;else if(w==='part-value'){wiz.parts[ix].value=t.value;wizSum();}
-    return;}
+    wizGate();return;}
   if(draft){
     if(t.id==='extraIn'){draft.extra=t.value;updateSum();return;}
     if(t.id==='leisIn'){draft.leisExtra=t.value;updateSum();return;}
