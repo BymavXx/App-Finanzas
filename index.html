@@ -905,15 +905,17 @@ function parseCSV(text){
   var hi=-1,cols=null;
   for(var i=0;i<Math.min(lines.length,30);i++){
     var h=splitLine(lines[i],del).map(norm);
-    var di=h.findIndex(function(c){return /fecha|date/.test(c);});
+    /* BBVA trae «Fecha valor» y «Fecha»: se usa la fecha de la operación */
+    var di=h.findIndex(function(c){return c==='fecha'||/^fecha (de )?operacion|^f\.? ?operacion|^date$/.test(c);});if(di<0)di=h.findIndex(function(c){return /fecha|date/.test(c);});
     var ai=h.findIndex(function(c){return /importe|amount|cantidad/.test(c);});
     var ci=h.findIndex(function(c){return /cargo|debe|debit/.test(c);}),ab=h.findIndex(function(c){return /abono|haber|credit/.test(c);});
     if(di>-1&&(ai>-1||(ci>-1&&ab>-1))){
       var cx=h.findIndex(function(c){return /concepto|descripcion|description|detalle|movimiento|observaciones|referencia/.test(c);});
       var bi=h.findIndex(function(c){return /saldo|balance|disponible/.test(c);});
-      hi=i;cols={d:di,a:ai,c:cx>-1?cx:(di===0?1:0),deb:ci,cre:ab,b:bi};break;}
+      var mi=h.findIndex(function(c,ix){return ix!==cx&&/movimiento|descripcion|detalle|observaciones/.test(c);});
+      hi=i;cols={d:di,a:ai,c:cx>-1?cx:(di===0?1:0),deb:ci,cre:ab,b:bi,m:mi};break;}
   }
-  var start=hi>-1?hi+1:0;if(!cols)cols={d:0,a:2,c:1,deb:-1,cre:-1,b:-1};
+  var start=hi>-1?hi+1:0;if(!cols)cols={d:0,a:2,c:1,deb:-1,cre:-1,b:-1,m:-1};
   var rows=[];
   for(var k=start;k<lines.length;k++){
     var p=splitLine(lines[k],del),dt=parseDate(p[cols.d]||''),amt;
@@ -921,10 +923,16 @@ function parseCSV(text){
     if(cols.a>-1)amt=parseNum(p[cols.a]);
     else{var dv=parseNum(p[cols.deb]),cv=parseNum(p[cols.cre]);amt=!isNaN(cv)&&cv!==0?Math.abs(cv):(!isNaN(dv)?-Math.abs(dv):NaN);}
     if(isNaN(amt)||amt===0)continue;
-    var row={ym:dt.ym,day:dt.day,name:(p[cols.c]||'Movimiento').replace(/\s+/g,' ').trim()||'Movimiento',amount:Math.abs(amt),type:amt<0?'out':'in'};
+    var nm=(p[cols.c]||'').replace(/\s+/g,' ').trim(),det=cols.m>-1?(p[cols.m]||'').replace(/\s+/g,' ').trim():'';
+    /* conceptos genéricos (Bizum, transferencias…): se añade el detalle del movimiento */
+    if(det&&(!nm||/^(bizum|transferencia|traspaso|recibo|adeudo|ingreso|devolucion|devolución|abono|cargo)/i.test(nm))&&!/^pago con tarjeta$/i.test(det))nm=(nm?nm+' · ':'')+det;
+    var row={ym:dt.ym,day:dt.day,name:nm||'Movimiento',amount:Math.abs(amt),type:amt<0?'out':'in'};
     if(cols.b>-1){var bv=parseNum(p[cols.b]);if(!isNaN(bv))row.bal=bv;}
     rows.push(row);
   }
+  /* saldo más reciente: el del primer movimiento si el extracto va de nuevo a viejo, si no el del último */
+  if(rows.length){var k=function(r){return r.ym+'-'+String(r.day).padStart(2,'0');},desc=k(rows[0])>=k(rows[rows.length-1]);
+    var ord=desc?rows:rows.slice().reverse(),best=null;ord.forEach(function(r){if(r.bal!=null&&(!best||k(r)>k(best)))best=r;});if(best)rows.lastBal=best.bal;}
   return rows;
 }
 function importCSV(text){
@@ -937,6 +945,8 @@ function importCSV(text){
     if(seen[k]<=(have[k]||0)){dup++;return;}
     r.id='u'+Date.now().toString(36)+added+Math.random().toString(36).slice(2,6);r.cat=null;TX.push(r);added++;});
   var lm=TX.reduce(function(m,t){return t.ym>m?t.ym:m;},'');if(lm)state.ym=lm;
+  /* si el extracto trae saldo, «En cuenta» cuadra con él */
+  if(rows.lastBal!=null&&lm){state.open.gasto=0;state.open.gasto=rows.lastBal-balances(lm).gasto;}
   persist();closeSheet();render();
   toast(added?plural(added,'movimiento añadido','movimientos añadidos')+(dup?' · '+plural(dup,'repetido omitido','repetidos omitidos'):'')+'. Categoriza los nuevos en Gastos.':'No había movimientos nuevos.');
 }
@@ -1124,8 +1134,7 @@ function wizCsv(i,file){
   readText(file).then(function(t){
     var rows=parseCSV(t),a=wiz&&wiz.accounts[i];if(!a)return;
     if(!rows.length){var e=$('#wErr');if(e){e.textContent='No he encontrado movimientos en «'+file.name+'». Debe tener columnas de fecha, concepto e importe.';e.hidden=false;}return;}
-    var last=null;rows.forEach(function(r){if(r.bal==null)return;var k=r.ym+'-'+String(r.day).padStart(2,'0');if(!last||k>last.k)last={k:k,b:r.bal};});
-    a.tx=rows;a.bal=last?last.b:null;a.file=file.name;wizRender();
+a.tx=rows;a.bal=rows.lastBal!=null?rows.lastBal:null;a.file=file.name;wizRender();
   });
 }
 function openRaise(){
