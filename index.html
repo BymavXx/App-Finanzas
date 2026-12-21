@@ -396,15 +396,15 @@ function defaultPlans(){return [{from:'2026-09',extra:0,
    {id:'ocio',name:'Ocio y gastos',color:'#4F9DDE',kind:'leis'}]}];}
 function defaultGoals(){return [{id:'g1',name:'Viaje a China',cat:'viajes',target:1500,date:'2027-09'}];}
 
-var state={sal:null,setup:false,accounts:[],saveRules:null,extras:{},sel:null,ym:'2026-12',tab:'resumen',view:'mes',mov:'out',filter:'all',plans:defaultPlans(),goals:defaultGoals(),cats:{},mode:'demo',userTx:[],open:{ahorro:DEMO_OPEN.ahorro,gasto:DEMO_OPEN.gasto}};
+var state={learn:{},sal:null,setup:false,accounts:[],saveRules:null,extras:{},sel:null,ym:'2026-12',tab:'resumen',view:'mes',mov:'out',filter:'all',plans:defaultPlans(),goals:defaultGoals(),cats:{},mode:'demo',userTx:[],open:{ahorro:DEMO_OPEN.ahorro,gasto:DEMO_OPEN.gasto}};
 try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&saved.plans&&saved.plans[0]&&saved.plans[0].fixedItems){state.plans=saved.plans;state.goals=saved.goals||[];state.cats=saved.cats||{};state.extras=saved.extras||{};
   if(Array.isArray(saved.saveRules)&&saved.saveRules.length)state.saveRules=saved.saveRules;
-  if(saved.sal)state.sal=saved.sal;state.setup=!!saved.setup;state.accounts=saved.accounts||[];
+  if(saved.sal)state.sal=saved.sal;if(saved.learn)state.learn=saved.learn;state.setup=!!saved.setup;state.accounts=saved.accounts||[];
   if(saved.open)state.open=saved.open;
   if(saved.mode==='own'&&Array.isArray(saved.userTx)){state.mode='own';state.userTx=saved.userTx;TX=state.userTx;var lm=TX.reduce(function(m,t){return t.ym>m?t.ym:m;},'');if(lm)state.ym=lm;}}}catch(e){}
 var DEFCOL={ahorro:'#2E7D6B',fijos:'#394867',viajes:'#F2A541',imprevistos:'#E4572E',ocio:'#4F9DDE'};
 state.plans.forEach(function(p){p.slices.forEach(function(x){if(DEFCOL[x.id])x.color=DEFCOL[x.id];if(x.kind==='rest')x.kind='leis';});});
-function persist(){try{localStorage.setItem(KEY,JSON.stringify({plans:state.plans,goals:state.goals,cats:state.cats,mode:state.mode,userTx:state.userTx,open:state.open,extras:state.extras,saveRules:state.saveRules,setup:state.setup,accounts:state.accounts,sal:state.sal}));}catch(e){}}
+function persist(){autoCache={};try{localStorage.setItem(KEY,JSON.stringify({plans:state.plans,goals:state.goals,cats:state.cats,mode:state.mode,userTx:state.userTx,open:state.open,extras:state.extras,saveRules:state.saveRules,setup:state.setup,accounts:state.accounts,sal:state.sal,learn:state.learn}));}catch(e){}}
 /* privacidad: false = oculto (por defecto) */
 var UIKEY='cuentas-claras-ui-v1',MASK='••••\u00a0€';
 var ui={card:false,group:false,fx:false,leis:false,rep:false};
@@ -460,7 +460,41 @@ function goalOf(t){
   return null;
 }
 function goalSpent(g,ym){return TX.filter(function(t){var x=goalOf(t);return x&&x.id===g.id&&t.ym<=ym;}).reduce(function(s,t){return s+t.amount;},0);}
-function catOf(t){if(Object.prototype.hasOwnProperty.call(state.cats,t.id))return state.cats[t.id];var g=goalOf(t);return g?g.cat:(t.cat||null);}
+function catOf(t){if(Object.prototype.hasOwnProperty.call(state.cats,t.id))return state.cats[t.id];var g=goalOf(t);return g?g.cat:(t.cat||autoCat(t));}
+/* ---------- categorías automáticas ----------
+   1) lo que tú has categorizado antes (aprende por el nombre del comercio)
+   2) tus gastos fijos (por el nombre)
+   3) palabras clave de comercios habituales en España */
+var AUTO_KW={
+ fijos:'alquiler|hipoteca|comunidad de propietarios|endesa|iberdrola|naturgy|holaluz|repsol luz|totalenergies|canal de isabel|aguas de|agbar|aigues|movistar|vodafone|orange|yoigo|digi mobil|digi spain|masmovil|pepephone|simyo|lowi|jazztel|o2 |finetwork|seguro|mapfre|mutua|allianz|axa|linea directa|generali|sanitas|adeslas|asisa|dkv|gimnasio|gym|basic-fit|basic fit|altafit|anytime fitness|mcfit|ibi |impuesto|ayuntamiento|cuota|prestamo|financiacion|recibo',
+ viajes:'vueling|ryanair|iberia|air europa|easyjet|volotea|binter|wizz|lufthansa|klm|air france|aeropuerto|aena|renfe|iryo|ouigo|alsa|avanza|flixbus|blablacar|booking|airbnb|expedia|edreams|skyscanner|trivago|hotel|hostal|apartamentos|parador|hertz|avis|europcar|sixt|goldcar|enterprise rent|trasmediterranea|balearia|fred olsen|naviera|viajes |travel',
+ imprevistos:'farmacia|parafarmacia|clinica|dentista|dental|hospital|medico|veterinari|optica|opticalia|general optica|taller|neumatico|norauto|midas|feu vert|reparacion|cerrajer|fontaner|electricista|multa|dgt|grua|notaria|abogado|gestoria|itv|urgencias|fisioterap|psicolog',
+ ocio:'mercadona|carrefour|lidl|aldi|dia |dia%|eroski|consum|alcampo|hipercor|bonpreu|bon preu|condis|caprabo|supercor|ahorramas|gadis|froiz|spar|coviran|supermerc|super |fruteria|carniceria|panaderia|forn |glovo|just eat|uber eats|deliveroo|telepizza|domino|burger|mcdonald|kfc|taco bell|starbucks|restaurante|restaurant|bar |cerveceria|cafeteria|cafe |kebab|pizzeria|sushi|tapas|taberna|meson|gourm|cena |comida |bodega|vinos|brasa|braseria|wok|cinesa|yelmo|kinepolis|cine|teatro|concierto|entradas|ticketmaster|fnac|spotify|netflix|hbo|max |disney|prime video|amazon|aliexpress|shein|temu|zara|bershka|pull&bear|stradivarius|mango|primark|h&m|decathlon|deichmann|el corte ingles|ikea|leroy merlin|mediamarkt|media markt|apple|google|steam|playstation|xbox|nintendo|bet365|codere|sportium|loteria|apuestas|parking|aparcament|aparcamiento|repsol|cepsa|galp|shell|bp |petronor|ballenoil|plenoil|gasolinera|uber|cabify|bolt|taxi|peluqueria|barberia|estetica'};
+var autoCache={};
+function normName(x){return ' '+String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9&%]+/g,' ').replace(/\s+/g,' ').trim()+' ';}
+function learnKey(name){
+  var n=normName(name).replace(/ (bizum|pago con tarjeta|compra|recibido|enviado|transferencia|recibida|realizada|de|en|es) /g,' ').replace(/\b\d+\b/g,' ').replace(/\s+/g,' ').trim();
+  return n.split(' ').slice(0,2).join(' ');
+}
+function sliceForKind(plan,k){
+  if(k==='fijos')return plan.slices.find(function(x){return x.kind==='fixed';});
+  if(k==='ocio')return plan.slices.find(function(x){return x.kind==='leis';})||plan.slices.find(function(x){return /ocio|gasto/i.test(x.name)&&x.kind==='pct';});
+  if(k==='viajes')return plan.slices.find(function(x){return x.id==='viajes';})||plan.slices.find(function(x){return /viaj|vacacion/i.test(x.name);});
+  if(k==='imprevistos')return plan.slices.find(function(x){return x.id==='imprevistos';})||plan.slices.find(function(x){return /imprevist|emergenc|salud/i.test(x.name);});
+  return null;
+}
+function autoCat(t){
+  if(t.type!=='out')return null;
+  if(t.id in autoCache)return autoCache[t.id];
+  var plan=planFor(t.ym),n=normName(t.name),res=null,lk=learnKey(t.name);
+  if(lk&&state.learn&&state.learn[lk]&&plan.slices.some(function(x){return x.id===state.learn[lk];}))res=state.learn[lk];
+  if(!res&&plan.fixedItems.some(function(f){return normName(f.name).split(' ').some(function(w){return w.length>=4&&n.indexOf(' '+w+' ')>-1;});})){var fs=sliceForKind(plan,'fijos');if(fs)res=fs.id;}
+  if(!res)['fijos','viajes','imprevistos','ocio'].some(function(k){
+    if(!new RegExp('(^|[^a-z])('+AUTO_KW[k].split('|').map(function(w){return w.replace(/[.*+?^${}()[\]\\]/g,'\\$&').replace(/ $/,'(?![a-z])');}).join('|')+')').test(n.trim()))return false;
+    var sl=sliceForKind(plan,k);if(sl){res=sl.id;return true;}return false;});
+  autoCache[t.id]=res;return res;
+}
+function isAuto(t){return !Object.prototype.hasOwnProperty.call(state.cats,t.id)&&!goalOf(t)&&!t.cat&&!!autoCat(t);}
 function expOf(ym){return TX.filter(function(t){return t.ym===ym&&t.type==='out';}).reduce(function(s,t){return s+t.amount;},0);}
 function spentFor(id,ym){return TX.filter(function(t){return t.ym===ym&&t.type==='out'&&catOf(t)===id;}).reduce(function(s,t){return s+t.amount;},0);}
 function firstMonth(){return TX.reduce(function(m,t){return t.ym<m?t.ym:m;},TX.length?'9999-99':'2026-09');}
@@ -749,7 +783,7 @@ function viewGastos(){
     var p=ym.split('-'),wd=DIAS[new Date(+p[0],+p[1]-1,d).getDay()];
     h+='<section class="day"><div class="day-h">'+wd+' '+d+' '+MES3[+p[1]-1]+'</div><div class="card"><ul class="txs">'+days[d].map(function(t){
       var c=catOf(t),s=c&&(sliceById(ym,c)||sliceAny(c));
-      var chip=s?'<button class="catchip" data-action="pick-cat" data-tx="'+t.id+'" aria-label="Cambiar categoría"><span class="dot" style="background:'+s.color+'"></span>'+esc(s.name)+'</button>':'<button class="catchip none" data-action="pick-cat" data-tx="'+t.id+'">+ Categorizar</button>';
+      var chip=s?'<button class="catchip" data-action="pick-cat" data-tx="'+t.id+'" aria-label="Cambiar categoría"><span class="dot" style="background:'+s.color+'"></span>'+esc(s.name)+(isAuto(t)?' <span class="sub">· auto</span>':'')+'</button>':'<button class="catchip none" data-action="pick-cat" data-tx="'+t.id+'">+ Categorizar</button>';
       return '<li class="tx"><div><div class="tx-name">'+esc(t.name)+'</div>'+chip+(goalOf(t)?' <span class="sub">· '+esc(goalOf(t).name)+'</span>':'')+'</div><div class="tx-amt num">'+eur(-t.amount)+'</div></li>';
     }).join('')+'</ul></div></section>';
   });
@@ -851,7 +885,7 @@ function saveFile(name,text,mime){
 }
 function stamp(){return todayStr();}
 function exportJSON(){
-  var data={app:'cuentas-claras',version:2,exported:new Date().toISOString(),mode:state.mode,open:state.open,plans:state.plans,goals:state.goals,cats:state.cats,extras:state.extras,saveRules:state.saveRules,accounts:state.accounts,sal:state.sal,tx:state.mode==='own'?state.userTx:[]};
+  var data={app:'cuentas-claras',version:2,exported:new Date().toISOString(),mode:state.mode,open:state.open,plans:state.plans,goals:state.goals,cats:state.cats,extras:state.extras,saveRules:state.saveRules,accounts:state.accounts,sal:state.sal,learn:state.learn,tx:state.mode==='own'?state.userTx:[]};
   saveFile('cuentas-claras-copia-'+stamp()+'.json',JSON.stringify(data,null,2),'application/json').then(function(ok){if(ok)toast('Copia lista. Guárdala en tu ordenador o en Drive.');});
 }
 function exportCSV(){
@@ -869,7 +903,7 @@ function prepareJSON(text){
 }
 function applyImport(){
   var o=pendingImport;if(!o)return;pendingImport=null;
-  state.plans=o.plans;state.goals=o.goals||[];state.cats=o.cats||{};state.extras=o.extras||{};if(Array.isArray(o.saveRules)&&o.saveRules.length)state.saveRules=o.saveRules;if(Array.isArray(o.accounts))state.accounts=o.accounts;if(o.sal)state.sal=o.sal;state.setup=true;state.plans.forEach(function(p){p.slices.forEach(function(x){if(x.kind==='rest')x.kind='leis';});});state.open=o.open||state.open;
+  state.plans=o.plans;state.goals=o.goals||[];state.cats=o.cats||{};state.extras=o.extras||{};if(Array.isArray(o.saveRules)&&o.saveRules.length)state.saveRules=o.saveRules;if(Array.isArray(o.accounts))state.accounts=o.accounts;if(o.sal)state.sal=o.sal;state.learn=o.learn||{};state.setup=true;state.plans.forEach(function(p){p.slices.forEach(function(x){if(x.kind==='rest')x.kind='leis';});});state.open=o.open||state.open;
   if(o.mode==='own'&&Array.isArray(o.tx)){state.mode='own';state.userTx=o.tx;TX=state.userTx;var lm=TX.reduce(function(m,t){return t.ym>m?t.ym:m;},'');state.ym=lm||state.ym;}
   else{state.mode='demo';state.userTx=[];TX=buildTx();state.ym='2026-12';}
   fx=null;persist();closeSheet();render();toast('Copia cargada');
@@ -1294,7 +1328,10 @@ document.addEventListener('click',function(e){
   else if(a==='open-slice'){openSlice(el.dataset.id);}
   else if(a==='pick-slice'){pickSlice(el.dataset.id);}
   else if(a==='pick-cat'){openPicker(el.dataset.tx);}
-  else if(a==='set-cat'){state.cats[el.dataset.tx]=el.dataset.cat||null;persist();closeSheet();render();}
+  else if(a==='set-cat'){var ct=el.dataset.cat||null,tx0=TX.find(function(x){return x.id===el.dataset.tx;});state.cats[el.dataset.tx]=ct;
+    var n0=0;if(tx0&&ct){var lk=learnKey(tx0.name);if(lk){state.learn[lk]=ct;autoCache={};
+      n0=TX.filter(function(x){return x.id!==tx0.id&&x.type==='out'&&!Object.prototype.hasOwnProperty.call(state.cats,x.id)&&!x.cat&&learnKey(x.name)===lk;}).length;}}
+    persist();closeSheet();render();if(n0)toast('Aprendido: '+plural(n0,'gasto parecido también','gastos parecidos también')+' en esta categoría');}
   else if(a==='close-sheet'){closeSheet();}
   else if(a==='raise-save'){openRaise();}
   else if(a==='save-mode'){if(saveDraft&&saveDraft.mode!==el.dataset.v){var lr=lastRule();saveDraft.mode=el.dataset.v;saveDraft.value=saveDraft.raise&&lr.mode===saveDraft.mode?(lr.mode==='pct'?lr.value+5:lr.value+50):SAVE_DEF[saveDraft.mode];
