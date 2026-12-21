@@ -219,8 +219,8 @@ nav.tabs svg{width:20px;height:20px}
 .simh[aria-expanded="true"] .chev{transform:rotate(180deg)}
 .simbar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--surface-2);margin-top:8px}
 .simbar i{display:block;height:100%;transition:width .12s}
-.simbody{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px;border-top:1px solid var(--line)}
-.simchart{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-items:center;padding-top:16px}
+.simbody{display:flex;flex-direction:column;gap:14px}
+.simchart{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-items:center;padding-top:8px}
 .simchart svg{width:150px;height:150px}
 .simleg{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;min-width:0}
 .simleg li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13.5px}
@@ -565,13 +565,15 @@ function viewCuentas(){
    '<section class="netcard"><div class="label">Salario neto</div><div class="amt num">'+eur(c.net)+'</div>'+
     '<div class="sub">Bruto '+eur(c.gross)+' − impuestos '+eur(c.tax)+' − gastos '+eur(c.gas)+'</div></section>';
   var used=repUsed(-1);
-  h+='<section class="card simcard"><button class="simh" data-action="toggle" data-k="rep" aria-expanded="'+ui.rep+'"><span class="t"><h2>Simular reparto</h2><span class="sub" id="simSub"></span><div class="simbar" id="simBar" aria-hidden="true"></div></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>';
+  h+='<section class="card"><div class="head-row"><h2>Simular reparto</h2></div><span class="sub" id="simSub"></span>'+
+   '<div class="simchart" id="simChart"></div><div class="actions" id="repFix" style="justify-content:flex-start;margin-top:0"></div>'+
+   '<button class="grp" data-action="toggle" data-k="rep" aria-expanded="'+ui.rep+'"><span class="lname">Conceptos ('+S.rep.length+')</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>';
   if(ui.rep){
-   h+='<div class="simbody"><div class="simchart" id="simChart"></div>'+
+   h+='<div class="simbody">'+
    S.rep.map(function(r,i){var mx=Math.max(0,100-repUsed(i)),v=Math.min(+r.pct||0,mx);
     return '<div class="repr" data-i="'+i+'" style="--c:'+repColor(i)+'"><div class="rtop"><input class="in" data-r="name" data-i="'+i+'" value="'+esc(r.name)+'" maxlength="24" aria-label="Concepto"><span class="ramt num" data-r="amt">'+eur(net*v/100)+'</span><button class="x" data-action="rep-rm" data-i="'+i+'" aria-label="Quitar '+esc(r.name)+'">×</button></div>'+
-     '<input type="range" data-r="range" data-i="'+i+'" min="0" max="'+mx+'" step="1" value="'+v+'" aria-label="Porcentaje de '+esc(r.name)+'">'+
-     '<div class="repn"><span class="inwrap"><input class="in num" data-r="pct" data-i="'+i+'" type="number" min="0" max="'+mx+'" step="1" inputmode="decimal" value="'+pc(v).replace(',','.')+'" aria-label="Porcentaje"><span>%</span></span>'+
+     '<input type="range" data-r="range" data-i="'+i+'" min="0" max="'+mx+'" step="any" value="'+v+'" aria-label="Porcentaje de '+esc(r.name)+'">'+
+     '<div class="repn"><span class="inwrap"><input class="in num" data-r="pct" data-i="'+i+'" type="number" min="0" max="'+mx+'" step="any" inputmode="decimal" value="'+pc(v).replace(',','.')+'" aria-label="Porcentaje"><span>%</span></span>'+
      '<span class="inwrap"><input class="in num" data-r="eur" data-i="'+i+'" type="number" min="0" step="10" inputmode="decimal" value="'+(Math.round(net*v)/100)+'" aria-label="Euros"><span>€</span></span></div></div>';}).join('')+
    '<div class="actions" style="justify-content:space-between;align-items:center"><span class="sub" id="repLeft"></span><button class="btn ghost" data-action="rep-add"'+(used>=100?' disabled':'')+'>+ Añadir concepto</button></div></div>';
   }
@@ -601,7 +603,9 @@ function repRefresh(){
   S.rep.forEach(function(r,i){var box=document.querySelector('.repr[data-i="'+i+'"]');if(!box)return;var mx=Math.max(0,100-repUsed(i)),v=Math.min(+r.pct||0,mx);
     var rg=box.querySelector('[data-r="range"]'),pi=box.querySelector('[data-r="pct"]'),ei=box.querySelector('[data-r="eur"]');
     rg.max=mx;if(document.activeElement!==rg)rg.value=v;pi.max=mx;if(document.activeElement!==pi)pi.value=pc(v).replace(',','.');if(document.activeElement!==ei)ei.value=Math.round(net*v)/100;});
-  var left=Math.max(0,100-used),e=$('#repLeft');if(e)e.textContent='Sin repartir: '+pc(left)+' % ('+eur(net*left/100)+')';
+  var left=Math.max(0,100-used),e=$('#repLeft');
+  var fx=$('#repFix');if(fx)fx.innerHTML=left>0.0001&&S.rep.length?'<button class="btn" data-action="rep-fill">Sumar lo que falta ('+eur(net*left/100)+') a «'+esc(S.rep[0].name||'Sin nombre')+'»</button>':'';
+  if(fx)fx.hidden=!(left>0.0001&&S.rep.length);if(e)e.textContent='Sin repartir: '+pc(left)+' % ('+eur(net*left/100)+')';
   var ab=document.querySelector('[data-action="rep-add"]');if(ab)ab.disabled=used>=99.999;
 }
 var salKind=null;
@@ -1302,6 +1306,7 @@ document.addEventListener('click',function(e){
   else if(a==='sal-rm'){sal()[salKind].splice(+el.dataset.i,1);persist();render();sheetSal();}
   else if(a==='sal-mode'){sal().tax[+el.dataset.i].mode=el.dataset.v;persist();render();sheetSal();}
   else if(a==='rep-add'){var lf=Math.max(0,100-repUsed(-1));if(lf>0){sal().rep.push({name:'Nuevo concepto',pct:0});persist();render();var rn=$('#view').querySelectorAll('[data-r="name"]');rn[rn.length-1].focus();rn[rn.length-1].select();}}
+  else if(a==='rep-fill'){var SS=sal();if(SS.rep.length){SS.rep[0].pct=(+SS.rep[0].pct||0)+Math.max(0,100-repUsed(-1));persist();render();}}
   else if(a==='rep-rm'){sal().rep.splice(+el.dataset.i,1);persist();render();}
   else if(a==='sal-reset'){state.sal=defaultSal();persist();render();toast('Calculadora reiniciada');}
   else if(a==='setup-again'){closeSheet();openOnboarding(true);}
@@ -1335,7 +1340,7 @@ document.addEventListener('click',function(e){
 document.addEventListener('change',function(e){
   var id=e.target.id;
   if(salKind&&e.target.dataset.s==='taxed'){sal().inc[+e.target.dataset.i].taxed=e.target.checked;salLive();return;}
-  if(e.target.dataset&&e.target.dataset.r&&e.target.dataset.r!=='name'){persist();render();return;}
+  if(e.target.dataset&&e.target.dataset.r&&e.target.dataset.r!=='name'){persist();repRefresh();return;}
   if(wiz&&id==='wEd'){wiz.editable=e.target.checked;wizRender('#wEd');return;}
   if(wiz&&e.target.classList.contains('wcsv')){var wf=e.target.files&&e.target.files[0],wi=+e.target.dataset.i;e.target.value='';if(wf)wizCsv(wi,wf);return;}
   if(id==='fJson'||id==='fCsv'){var file=e.target.files&&e.target.files[0];e.target.value='';if(file)readText(file).then(function(t){id==='fJson'?prepareJSON(t):importCSV(t);});return;}
@@ -1350,6 +1355,8 @@ document.addEventListener('input',function(e){
     if(t.dataset.r==='name'){R.name=t.value;persist();return;}
     var mx=Math.max(0,100-repUsed(+t.dataset.i)),net=Math.max(0,salCalc().net),v=parseFloat(t.value);if(isNaN(v))v=0;
     if(t.dataset.r==='eur')v=net>0?v/net*100:0;
+    if(t.dataset.r==='range'&&v>=mx-0.5)v=mx;
+    if(t.dataset.r==='eur'&&net>0&&(mx-v)*net/100<1)v=mx;
     R.pct=Math.max(0,Math.min(mx,Math.round(v*10000)/10000));repRefresh();return;}
   if(saveDraft&&t.id==='saveIn'){saveDraft.value=t.value;saveCheck();return;}
   if(wiz&&t.dataset.w){var w=t.dataset.w,ix=+t.dataset.i;
