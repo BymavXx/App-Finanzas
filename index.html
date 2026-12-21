@@ -1,5 +1,5 @@
 <title>Cuentas claras</title>
-<meta name="claude:search" content="Prototipo de app móvil de finanzas personales. Muestra el saldo de una cuenta de ahorro y otra de gasto, un gráfico de queso con el reparto del ingreso mensual (ahorro fijo de 700 €, gastos fijos, viajes, imprevistos, ocio y gastos), listas de gastos e ingresos por mes y año, una pestaña de gastos fijos editables y otra de objetivos con plazo. Datos de ejemplo.">
+<meta name="claude:search" content="Prototipo de app móvil de finanzas personales. Muestra el saldo de una cuenta de ahorro y otra de gasto, un gráfico de queso con el reparto del ingreso mensual (ahorro elegido por la persona (cantidad fija o % del ingreso), gastos fijos, viajes, imprevistos, ocio y gastos), listas de gastos e ingresos por mes y año, una pestaña de gastos fijos editables y otra de objetivos con plazo. Datos de ejemplo.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -296,7 +296,13 @@ nav.tabs button[hidden]{display:none}
 (function(){
 'use strict';
 var KEY='cuentas-claras-prototipo-v2';
-var SAVE_BASE=700,LEIS_BASE=200;
+var LEIS_BASE=200;
+/* regla de ahorro: la elige la persona al primer inicio (cantidad fija o % del ingreso). Solo puede subir. */
+var SAVE_DEF={fixed:700,pct:30};
+function saveRuleFor(ym){var r=state.saveRules||[],best=r[0]||{from:'0000-00',mode:'fixed',value:SAVE_DEF.fixed};r.forEach(function(x){if(x.from<=ym&&x.from>=best.from)best=x;});return best;}
+function lastRule(){var r=state.saveRules||[];return r.length?r[r.length-1]:saveRuleFor('9999-99');}
+function ruleAmount(rule,inc){return rule.mode==='pct'?Math.max(0,inc)*rule.value/100:rule.value;}
+function ruleText(rule){return rule.mode==='pct'?pc(rule.value)+' % del ingreso':eur(rule.value)+' fijos';}
 function extrasOf(ym,plan){var e=state.extras&&state.extras[ym];return {ahorro:e?(+e.ahorro||0):(+plan.extra||0),ocio:e?(+e.ocio||0):0};}
 var MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 var MES3=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
@@ -343,13 +349,14 @@ function defaultPlans(){return [{from:'2026-09',extra:0,
    {id:'ocio',name:'Ocio y gastos',color:'#4F9DDE',kind:'leis'}]}];}
 function defaultGoals(){return [{id:'g1',name:'Viaje a China',cat:'viajes',target:1500,date:'2027-09'}];}
 
-var state={extras:{},sel:null,ym:'2026-12',tab:'resumen',view:'mes',mov:'out',filter:'all',plans:defaultPlans(),goals:defaultGoals(),cats:{},mode:'demo',userTx:[],open:{ahorro:DEMO_OPEN.ahorro,gasto:DEMO_OPEN.gasto}};
+var state={saveRules:null,extras:{},sel:null,ym:'2026-12',tab:'resumen',view:'mes',mov:'out',filter:'all',plans:defaultPlans(),goals:defaultGoals(),cats:{},mode:'demo',userTx:[],open:{ahorro:DEMO_OPEN.ahorro,gasto:DEMO_OPEN.gasto}};
 try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&saved.plans&&saved.plans[0]&&saved.plans[0].fixedItems){state.plans=saved.plans;state.goals=saved.goals||[];state.cats=saved.cats||{};state.extras=saved.extras||{};
+  if(Array.isArray(saved.saveRules)&&saved.saveRules.length)state.saveRules=saved.saveRules;
   if(saved.open)state.open=saved.open;
   if(saved.mode==='own'&&Array.isArray(saved.userTx)){state.mode='own';state.userTx=saved.userTx;TX=state.userTx;var lm=TX.reduce(function(m,t){return t.ym>m?t.ym:m;},'');if(lm)state.ym=lm;}}}catch(e){}
 var DEFCOL={ahorro:'#2E7D6B',fijos:'#394867',viajes:'#F2A541',imprevistos:'#E4572E',ocio:'#4F9DDE'};
 state.plans.forEach(function(p){p.slices.forEach(function(x){if(DEFCOL[x.id])x.color=DEFCOL[x.id];if(x.kind==='rest')x.kind='leis';});});
-function persist(){try{localStorage.setItem(KEY,JSON.stringify({plans:state.plans,goals:state.goals,cats:state.cats,mode:state.mode,userTx:state.userTx,open:state.open,extras:state.extras}));}catch(e){}}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify({plans:state.plans,goals:state.goals,cats:state.cats,mode:state.mode,userTx:state.userTx,open:state.open,extras:state.extras,saveRules:state.saveRules}));}catch(e){}}
 /* privacidad: false = oculto (por defecto) */
 var UIKEY='cuentas-claras-ui-v1',MASK='••••\u00a0€';
 var ui={card:false,group:false,fx:false,leis:false};
@@ -382,7 +389,7 @@ function fixedTotal(plan){return plan.fixedItems.reduce(function(s,i){return s+(
 /* Del ingreso se restan los fijos. Ahorro = 700 € fijos + extra. "Ocio y gastos" = 200 € fijos al mes + extra (lo que no se gasta se acumula). Con lo que queda ("dinero libre") se reparte por %; lo que no reparten los % queda sin asignar. */
 function calc(ym){
   var plan=planFor(ym),inc=incomeOf(ym),ft=fixedTotal(plan),ex=extrasOf(ym,plan);
-  var fijos=inc>0?ft:0,save=inc>0?Math.min(SAVE_BASE+ex.ahorro,Math.max(0,inc-ft)):0;
+  var fijos=inc>0?ft:0,rule=saveRuleFor(ym),save=inc>0?Math.min(ruleAmount(rule,inc)+ex.ahorro,Math.max(0,inc-ft)):0;
   var leis=inc>0?Math.min(LEIS_BASE+ex.ocio,Math.max(0,inc-ft-save)):0,afterFixed=inc>0?inc-fijos:0;
   var rawFree=inc>0?inc-save-fijos-leis:0,free=Math.max(0,rawFree);
   var pctSum=plan.slices.filter(function(s){return s.kind==='pct';}).reduce(function(s,x){return s+(+x.value||0);},0);
@@ -390,7 +397,7 @@ function calc(ym){
     var a=s.kind==='save'?save:s.kind==='fixed'?fijos:s.kind==='leis'?leis:free*(+s.value||0)/100;
     return {id:s.id,name:s.name,color:s.color,kind:s.kind,value:s.value,amount:a};});
   var unassigned=free*Math.max(0,100-pctSum)/100;
-  return {ex:ex,afterFixed:afterFixed,unassigned:unassigned,plan:plan,inc:inc,save:save,leis:leis,fijos:fijos,rawFree:rawFree,free:free,pctSum:pctSum,items:items,fixedTotal:ft};
+  return {rule:rule,ex:ex,afterFixed:afterFixed,unassigned:unassigned,plan:plan,inc:inc,save:save,leis:leis,fijos:fijos,rawFree:rawFree,free:free,pctSum:pctSum,items:items,fixedTotal:ft};
 }
 function dateOf(t){return t.ym+'-'+String(t.day).padStart(2,'0');}
 function todayStr(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
@@ -498,7 +505,7 @@ function periodSheetHTML(y){
    '<div class="mgrid">'+MES3.map(function(m,i){var ym=y+'-'+String(i+1).padStart(2,'0');return '<button class="mbtn" data-action="pick-month" data-ym="'+ym+'" aria-pressed="'+(ym===state.ym)+'">'+m+'</button>';}).join('')+'</div>';
 }
 function sliceSub(it,c){
-  if(it.kind==='save')return eur(SAVE_BASE)+' fijos'+(c.ex.ahorro>0?' + '+eur(c.ex.ahorro)+' extra':'');
+  if(it.kind==='save')return ruleText(c.rule)+(c.rule.mode==='pct'?' ('+eur(ruleAmount(c.rule,c.inc))+')':'')+(c.ex.ahorro>0?' + '+eur(c.ex.ahorro)+' extra':'');
   if(it.kind==='fixed')return 'Cantidad fija · '+plural(c.plan.fixedItems.length,'pago','pagos');
   if(it.kind==='pct')return pc(it.value)+' % del dinero libre';
   return eur(LEIS_BASE)+' fijos'+(c.ex.ocio>0?' + '+eur(c.ex.ocio)+' extra':'')+'. Lo que no gastes se acumula';
@@ -699,7 +706,7 @@ function saveFile(name,text,mime){
 }
 function stamp(){return todayStr();}
 function exportJSON(){
-  var data={app:'cuentas-claras',version:2,exported:new Date().toISOString(),mode:state.mode,open:state.open,plans:state.plans,goals:state.goals,cats:state.cats,extras:state.extras,tx:state.mode==='own'?state.userTx:[]};
+  var data={app:'cuentas-claras',version:2,exported:new Date().toISOString(),mode:state.mode,open:state.open,plans:state.plans,goals:state.goals,cats:state.cats,extras:state.extras,saveRules:state.saveRules,tx:state.mode==='own'?state.userTx:[]};
   saveFile('cuentas-claras-copia-'+stamp()+'.json',JSON.stringify(data,null,2),'application/json').then(function(ok){if(ok)toast('Copia lista. Guárdala en tu ordenador o en Drive.');});
 }
 function exportCSV(){
@@ -717,7 +724,7 @@ function prepareJSON(text){
 }
 function applyImport(){
   var o=pendingImport;if(!o)return;pendingImport=null;
-  state.plans=o.plans;state.goals=o.goals||[];state.cats=o.cats||{};state.extras=o.extras||{};state.plans.forEach(function(p){p.slices.forEach(function(x){if(x.kind==='rest')x.kind='leis';});});state.open=o.open||state.open;
+  state.plans=o.plans;state.goals=o.goals||[];state.cats=o.cats||{};state.extras=o.extras||{};if(Array.isArray(o.saveRules)&&o.saveRules.length)state.saveRules=o.saveRules;state.plans.forEach(function(p){p.slices.forEach(function(x){if(x.kind==='rest')x.kind='leis';});});state.open=o.open||state.open;
   if(o.mode==='own'&&Array.isArray(o.tx)){state.mode='own';state.userTx=o.tx;TX=state.userTx;var lm=TX.reduce(function(m,t){return t.ym>m?t.ym:m;},'');state.ym=lm||state.ym;}
   else{state.mode='demo';state.userTx=[];TX=buildTx();state.ym='2026-12';}
   fx=null;persist();closeSheet();render();toast('Copia cargada');
@@ -814,7 +821,7 @@ function openData(){
 /* ---------- hojas ---------- */
 var draft=null,lastFocus=null,goalEditing=null;
 function openSheet(html){lastFocus=document.activeElement;$('#sheet').innerHTML=html;$('#overlay').hidden=false;var f=$('#sheet').querySelector('input,select,button');if(f)f.focus();}
-function closeSheet(){$('#overlay').hidden=true;$('#sheet').innerHTML='';draft=null;goalEditing=null;if(lastFocus&&lastFocus.focus&&document.contains(lastFocus))lastFocus.focus();}
+function closeSheet(){if(onboarding)return;$('#overlay').hidden=true;saveDraft=null;$('#sheet').innerHTML='';draft=null;goalEditing=null;if(lastFocus&&lastFocus.focus&&document.contains(lastFocus))lastFocus.focus();}
 
 function openSlice(id){
   var ym=state.ym,c=calc(ym),it=c.items.find(function(i){return i.id===id;});if(!it)return;
@@ -839,6 +846,66 @@ function openPicker(txId){
    '<button class="opt" role="radio" aria-checked="'+(!cur)+'" data-action="set-cat" data-tx="'+txId+'" data-cat=""><span class="dot" style="background:var(--surface);border:2px dashed var(--ink-2)"></span>Sin categorizar</button></div>');
 }
 
+/* ahorro: primer inicio y aumentos */
+var saveDraft=null,onboarding=false;
+function refIncome(){var ym=state.ym,inc=incomeOf(ym);if(inc>0)return inc;var ms=monthsUpTo(ym).reverse();for(var i=0;i<ms.length;i++){var v=incomeOf(ms[i]);if(v>0)return v;}return 0;}
+function saveForm(){
+  var d=saveDraft,f=d.mode==='pct';
+  return '<div id="saveForm" style="display:flex;flex-direction:column;gap:12px"><div class="segc" role="group" aria-label="Tipo de ahorro"><button data-action="save-mode" data-v="fixed" aria-pressed="'+!f+'">Cantidad fija</button><button data-action="save-mode" data-v="pct" aria-pressed="'+f+'">% del ingreso</button></div>'+
+   '<div class="field"><label for="saveIn" class="sub">'+(f?'Porcentaje de tus ingresos de cada mes':'Euros que ahorras cada mes')+'</label><span class="inwrap" style="width:130px"><input id="saveIn" class="in num" type="number" min="0" '+(f?'max="100" step="1"':'step="10"')+' inputmode="decimal" value="'+esc(d.value)+'"><span>'+(f?'%':'€')+'</span></span></div>'+
+   '<div class="sum" id="saveSum"></div></div>';
+}
+function saveCheck(){
+  var d=saveDraft,v=parseFloat(d.value),inc=refIncome(),ok=!isNaN(v)&&v>0&&(d.mode!=='pct'||v<=100),msg='';
+  var nr={mode:d.mode,value:v},amt=ok?ruleAmount(nr,inc):0;
+  if(ok&&d.raise){var cur=lastRule(),ca=ruleAmount(cur,inc);
+    if(d.mode===cur.mode&&v<=cur.value+1e-9){ok=false;msg='Tiene que ser más de '+ruleText(cur)+'. El ahorro no se puede bajar.';}
+    else if(amt<=ca+0.005){ok=false;msg='Con un ingreso de '+eur(inc)+' ahorrarías '+eur(amt)+', y ahora ahorras '+eur(ca)+'. El ahorro no se puede bajar.';}}
+  if(!msg)msg=!ok?(d.mode==='pct'?'Pon un porcentaje entre 1 y 100.':'Pon una cantidad mayor que 0.'):
+    (d.mode==='pct'?(inc>0?'Con un ingreso de '+eur(inc)+' ahorrarías <b class="num">'+eur(amt)+'</b> al mes.':'Ahorrarás ese porcentaje de lo que ingreses cada mes.'):'Ahorrarás <b class="num">'+eur(amt)+'</b> cada mes'+(inc>0?', el '+pc(amt/inc*100)+' % de un ingreso de '+eur(inc):'')+'.');
+  $('#saveSum').innerHTML='<span class="sub">'+msg+'</span>';
+  var b=$('#saveGo');if(b)b.disabled=!ok;return ok;
+}
+function openOnboarding(){
+  onboarding=true;var inc=refIncome();
+  saveDraft={mode:'fixed',value:SAVE_DEF.fixed,raise:false};
+  openSheet('<div class="sheet-h"><h2>¿Cuánto quieres ahorrar?</h2></div>'+
+   '<div class="sub">Elige cuánto apartas cada mes a tu cuenta de ahorro: una cantidad fija o un porcentaje de tus ingresos. Más adelante podrás subirlo, pero no bajarlo.</div>'+
+   saveForm()+
+   '<div class="actions"><button class="btn primary" id="saveGo" data-action="save-onboard">Empezar</button></div>');
+  saveCheck();
+}
+function finishOnboarding(){
+  if(!saveCheck())return;
+  state.saveRules=[{from:'0000-00',mode:saveDraft.mode,value:+saveDraft.value}];
+  persist();onboarding=false;saveDraft=null;closeSheet();render();toast('Ahorro: '+ruleText(state.saveRules[0])+' al mes');
+}
+function openRaise(){
+  var cur=lastRule();
+  draft=null;saveDraft={mode:cur.mode,value:cur.mode==='pct'?cur.value+5:cur.value+50,raise:true};
+  $('#sheet').innerHTML='<div class="sheet-h"><h2>Aumentar el ahorro</h2><button class="x" data-action="close-sheet" aria-label="Cerrar">×</button></div>'+
+   '<div class="lock"><span class="lt"><span><b>Ahora: '+ruleText(cur)+' al mes</b><br><span class="sub">Solo puedes elegir una cantidad mayor.</span></span></span></div>'+
+   saveForm()+
+   '<div class="actions"><button class="btn" data-action="close-sheet">Cancelar</button><button class="btn primary" id="saveGo" data-action="raise-ask">Continuar</button></div>';
+  $('#overlay').hidden=false;saveCheck();var i=$('#saveIn');if(i)i.focus();
+}
+function raiseFrom(){var c=lastRule();return c.from>state.ym?c.from:state.ym;}
+function askRaise(){
+  if(!saveCheck())return;
+  var cur=lastRule(),nr={mode:saveDraft.mode,value:+saveDraft.value},inc=refIncome();
+  $('#sheet').innerHTML='<div class="sheet-h"><h2>¿Subir tu ahorro?</h2><button class="x" data-action="close-sheet" aria-label="Cerrar">×</button></div>'+
+   '<div class="sub">Pasarás de ahorrar <b>'+ruleText(cur)+'</b> a <b>'+ruleText(nr)+'</b> al mes'+(nr.mode==='pct'&&inc>0?' (unos '+eur(ruleAmount(nr,inc))+')':'')+', desde '+ymLabel(raiseFrom())+'. Los meses anteriores no cambian.</div>'+
+   '<div class="note">Después no podrás volver a bajarlo. ¿Quieres hacerlo?</div>'+
+   '<div class="actions"><button class="btn" data-action="close-sheet">No, dejarlo como está</button><button class="btn primary" data-action="raise-yes">Sí, aumentar</button></div>';
+  var b=$('#sheet').querySelector('[data-action="raise-yes"]');if(b)b.focus();
+}
+function doRaise(){
+  var from=raiseFrom(),nr={from:from,mode:saveDraft.mode,value:+saveDraft.value};
+  state.saveRules=(state.saveRules||[]).filter(function(x){return x.from!==from;});state.saveRules.push(nr);
+  state.saveRules.sort(function(a,b){return a.from<b.from?-1:1;});
+  persist();saveDraft=null;closeSheet();render();toast('Ahorro subido a '+ruleText(nr)+' desde '+ymLabel(from));
+}
+
 /* editar reparto */
 function sheetEdit(){
   var plan=planFor(state.ym);
@@ -849,7 +916,7 @@ function sheetEdit(){
      '<button class="x" data-action="rm-slice" data-i="'+i+'" aria-label="Quitar '+esc(s.name)+'">×</button></div>';}).join('');
   var leisSl=plan.slices.find(function(s){return s.kind==='leis';});
   $('#sheet').innerHTML='<div class="sheet-h"><h2>Editar reparto</h2><button class="x" data-action="close-sheet" aria-label="Cerrar">×</button></div>'+
-   '<div class="lock"><span class="lt"><span class="dot" style="background:'+plan.slices[0].color+'"></span><span><b>Ahorro: '+eur(SAVE_BASE)+' fijos al mes</b><br><span class="sub">Esta cantidad no se puede cambiar.</span></span></span></div>'+
+   '<div class="lock"><span class="lt"><span class="dot" style="background:'+plan.slices[0].color+'"></span><span><b>Ahorro: '+ruleText(saveRuleFor(state.ym))+' al mes</b><br><span class="sub">Puedes subirlo, pero no bajarlo.</span></span></span><button class="btn" data-action="raise-save">Aumentar</button></div>'+
    '<div class="field"><label for="extraIn" class="sub">Ahorro extra solo este mes (paga extra, etc.)</label><span class="inwrap" style="width:130px"><input id="extraIn" class="in num" type="number" min="0" step="10" inputmode="decimal" value="'+draft.extra+'"><span>€</span></span></div>'+
    '<div class="lock"><span class="lt"><span class="dot" style="background:'+(leisSl?leisSl.color:'#4F9DDE')+'"></span><span><b>'+esc(leisSl?leisSl.name:'Ocio y gastos')+': '+eur(LEIS_BASE)+' fijos al mes</b><br><span class="sub">Lo que no gastes se acumula para el mes siguiente.</span></span></span></div>'+
    '<div class="field"><label for="leisIn" class="sub">Extra para ocio solo este mes (paga extra, etc.)</label><span class="inwrap" style="width:130px"><input id="leisIn" class="in num" type="number" min="0" step="10" inputmode="decimal" value="'+draft.leisExtra+'"><span>€</span></span></div>'+
@@ -869,7 +936,7 @@ function updateSum(){
   $('#restPct').textContent=pc(Math.max(0,rest))+' %';
   var pill=ok?'<span class="pill ok">Reparto correcto</span>':'<span class="pill bad">'+(rest<0?'Te pasas '+pc(-rest)+' %':'Revisa los valores')+'</span>';
   var plan=planFor(state.ym),inc=incomeOf(state.ym),txt='';
-  if(inc>0){var ft2=fixedTotal(plan),sv=Math.min(SAVE_BASE+ex,Math.max(0,inc-ft2)),lv=Math.min(LEIS_BASE+(+draft.leisExtra||0),Math.max(0,inc-ft2-sv)),free=inc-sv-ft2-lv,un=Math.max(0,free)*Math.max(0,rest)/100;txt='Con el ingreso de este mes ('+eur(inc)+'), el dinero libre sería <b class="num">'+eur(free)+'</b>'+(un>0.005?'. Quedarían sin asignar '+eur(un)+'.':'');}
+  if(inc>0){var ft2=fixedTotal(plan),sv=Math.min(ruleAmount(saveRuleFor(state.ym),inc)+ex,Math.max(0,inc-ft2)),lv=Math.min(LEIS_BASE+(+draft.leisExtra||0),Math.max(0,inc-ft2-sv)),free=inc-sv-ft2-lv,un=Math.max(0,free)*Math.max(0,rest)/100;txt='Con el ingreso de este mes ('+eur(inc)+'), el dinero libre sería <b class="num">'+eur(free)+'</b>'+(un>0.005?'. Quedarían sin asignar '+eur(un)+'.':'');}
   $('#sum').innerHTML='<span class="sub">'+txt+'</span>'+pill;
   $('#savePlan').disabled=!ok;
 }
@@ -971,6 +1038,12 @@ document.addEventListener('click',function(e){
   else if(a==='pick-cat'){openPicker(el.dataset.tx);}
   else if(a==='set-cat'){state.cats[el.dataset.tx]=el.dataset.cat||null;persist();closeSheet();render();}
   else if(a==='close-sheet'){closeSheet();}
+  else if(a==='raise-save'){openRaise();}
+  else if(a==='save-mode'){if(saveDraft&&saveDraft.mode!==el.dataset.v){var lr=lastRule();saveDraft.mode=el.dataset.v;saveDraft.value=saveDraft.raise&&lr.mode===saveDraft.mode?(lr.mode==='pct'?lr.value+5:lr.value+50):SAVE_DEF[saveDraft.mode];
+    $('#saveForm').outerHTML=saveForm();saveCheck();$('#sheet').querySelector('[data-action="save-mode"][data-v="'+saveDraft.mode+'"]').focus();}}
+  else if(a==='save-onboard'){finishOnboarding();}
+  else if(a==='raise-ask'){askRaise();}
+  else if(a==='raise-yes'){doRaise();}
   else if(a==='edit-plan'){openEdit();}
   else if(a==='go-fijos'){closeSheet();state.tab='fijos';render();window.scrollTo(0,0);}
   else if(a==='add-slice'){draft.slices.push({id:'s'+Date.now(),name:'Nuevo trozo',color:PALETTE[draft.slices.length%PALETTE.length],kind:'pct',value:0});sheetEdit();var ins=$('#sheet').querySelectorAll('.erow input[data-f="name"]');ins[ins.length-1].focus();ins[ins.length-1].select();}
@@ -1004,6 +1077,7 @@ document.addEventListener('change',function(e){
 });
 document.addEventListener('input',function(e){
   var t=e.target;
+  if(saveDraft&&t.id==='saveIn'){saveDraft.value=t.value;saveCheck();return;}
   if(draft){
     if(t.id==='extraIn'){draft.extra=t.value;updateSum();return;}
     if(t.id==='leisIn'){draft.leisExtra=t.value;updateSum();return;}
@@ -1015,8 +1089,10 @@ document.addEventListener('input',function(e){
 });
 document.addEventListener('keydown',function(e){
   if(e.key==='Escape'&&!$('#overlay').hidden){closeSheet();return;}
+  if(e.key==='Enter'&&e.target.id==='saveIn'){e.preventDefault();if(onboarding)finishOnboarding();else if(saveDraft)askRaise();return;}
   if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('seg')){e.preventDefault();pickSlice(e.target.dataset.id);}
 });
 render();
+if(!state.saveRules)openOnboarding();
 })();
 </script>
