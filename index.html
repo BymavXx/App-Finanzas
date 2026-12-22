@@ -3,7 +3,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;500;600;700;800&display=swap">
 <style>
 /* Layout: columna de móvil (máx 440px) con barra superior, selector de mes, vista y navegación inferior pegada abajo. */
 :root{
@@ -318,6 +318,80 @@ nav.tabs button[hidden]{display:none}
 .sc-h .sub{margin-left:auto}
 .sc-n{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .sc-n .v{font-family:var(--display);font-size:22px;font-weight:700;margin-top:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* ===== Aspecto: carta topográfica (tierra clara, mar, tinta y magenta) ===== */
+:root{
+  --bg:#FBFBF2; --surface:#FFFFFF; --surface-2:#EEF5F1; --ink:#13242E; --ink-2:#506673; --line:#E2E9E3;
+  --sea:#BFE3EE; --sea-ink:#13242E; --deep:#13242E; --deep-ink:#F4FAFB;
+  --accent:#D6127E; --accent-ink:#FFFFFF; --warn:#A8551B; --warn-bg:#FBEBDC; --good:#1D7A52; --good-bg:#E1F2E8;
+  --shadow:0 1px 1px rgba(19,36,46,.04),0 8px 24px -8px rgba(19,36,46,.14);
+  --display:'Overpass',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --text:'Overpass',system-ui,-apple-system,'Segoe UI',sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0D1C24; --surface:#132A35; --surface-2:#1A3644; --ink:#EEF6F8; --ink-2:#9CB5C0; --line:#24414F;
+    --sea:#1C4A5A; --sea-ink:#EEF6F8; --deep:#07131A; --deep-ink:#EEF6F8;
+    --accent:#FF5AAE; --accent-ink:#0D1C24; --warn:#F0A66A; --warn-bg:#3A2614; --good:#62D29C; --good-bg:#0F2E22;
+    --shadow:0 1px 1px rgba(0,0,0,.3),0 10px 28px -10px rgba(0,0,0,.6); color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0D1C24; --surface:#132A35; --surface-2:#1A3644; --ink:#EEF6F8; --ink-2:#9CB5C0; --line:#24414F;
+  --sea:#1C4A5A; --sea-ink:#EEF6F8; --deep:#07131A; --deep-ink:#EEF6F8;
+  --accent:#FF5AAE; --accent-ink:#0D1C24; --warn:#F0A66A; --warn-bg:#3A2614; --good:#62D29C; --good-bg:#0F2E22;
+  --shadow:0 1px 1px rgba(0,0,0,.3),0 10px 28px -10px rgba(0,0,0,.6); color-scheme:dark;
+}
+body{font-size:15.5px;line-height:1.5}
+.num{letter-spacing:-.015em}
+h2{font-weight:800;font-size:18px;letter-spacing:-.01em}
+.label{letter-spacing:.02em;text-transform:none;font-size:13px;font-weight:600}
+.brand{font-weight:800;font-size:23px;letter-spacing:-.03em}
+.top{padding-block:18px 8px}
+.card{border:0;border-radius:22px;padding:16px 18px;box-shadow:var(--shadow)}
+.btn{border-radius:12px;padding:9px 14px;font-weight:600;border-color:var(--line)}
+.btn.primary{box-shadow:0 6px 16px -8px var(--accent)}
+.iconbtn{border-radius:12px;border:0;background:var(--surface);box-shadow:var(--shadow);width:40px;height:40px}
+.ptitle{font-weight:800;font-size:21px}
+/* bloque principal: mar */
+.card.hero{background:var(--sea);color:var(--sea-ink);padding:20px;position:relative;overflow:hidden}
+.card.hero::after{content:"";position:absolute;right:-60px;top:-60px;width:200px;height:200px;border-radius:50%;
+  background:radial-gradient(circle,transparent 46%,rgba(19,36,46,.07) 47%,transparent 49%,transparent 58%,rgba(19,36,46,.07) 59%,transparent 61%,transparent 70%,rgba(19,36,46,.07) 71%,transparent 73%);pointer-events:none}
+.card.hero .label,.card.hero .sub{color:inherit;opacity:.75}
+.card.hero .bar{background:rgba(19,36,46,.12)}
+.card.hero .grp{background:rgba(255,255,255,.45)}
+.hero-v{font-size:50px;font-weight:800;letter-spacing:-.035em}
+/* cuentas */
+.accts .amt{font-size:24px;font-weight:800}
+.accts>div+div{border-left:1px solid var(--line)}
+/* neto de la simulación: tinta */
+.netcard{background:var(--deep);color:var(--deep-ink);border-radius:22px;padding:20px;box-shadow:var(--shadow)}
+.netcard .amt{font-size:40px;font-weight:800;letter-spacing:-.03em}
+.salbtn{border:0;background:var(--surface);box-shadow:var(--shadow);border-radius:18px;padding:14px}
+.salbtn b{font-size:18px;font-weight:800}
+/* listas y piezas */
+.grp{border-radius:14px}
+.freeline{border-radius:14px}
+.pie .ctr-v{font-weight:800}
+.pie .seg{stroke-width:2.5}
+.tx-amt{font-weight:700}
+.dot{border-radius:50%}
+.chip[aria-pressed="true"]{background:var(--deep);border-color:var(--deep);color:var(--deep-ink)}
+.segc{border-radius:14px}
+.segc button{border-radius:10px}
+.in{border-radius:12px;padding:10px 12px}
+.in:focus{outline:none;border-color:var(--accent);background:var(--surface)}
+.opt[aria-checked="true"]{border-color:var(--accent);background:var(--surface)}
+.sheet{border-radius:28px 28px 0 0}
+@media (min-width:600px){.sheet{border-radius:28px}.app{border:0;box-shadow:var(--shadow);background:var(--bg)}}
+.backdrop{background:rgba(13,28,36,.55)}
+.wsteps i.on{background:var(--accent)}
+/* barra inferior: tinta con pestaña activa en magenta */
+nav.tabs{background:var(--deep);border:0;border-radius:22px;padding:6px;box-shadow:0 12px 30px -12px rgba(19,36,46,.55)}
+nav.tabs button{color:rgba(238,246,248,.62);border-radius:16px}
+nav.tabs button:hover{color:#fff}
+nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent-ink)}
+.toast{background:var(--deep);color:var(--deep-ink);border-radius:14px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 
