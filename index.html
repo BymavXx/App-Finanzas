@@ -319,29 +319,25 @@ nav.tabs button[hidden]{display:none}
 .sc-n{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .sc-n .v{font-family:var(--display);font-size:22px;font-weight:700;margin-top:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-/* ===== Aspecto: blanco con verde (el color del dinero) y tinta ===== */
-:root{
-  --bg:#F4F7F5; --surface:#FFFFFF; --surface-2:#EDF3EF; --ink:#0B0B10; --ink-2:#5B6470; --line:#E3EAE6;
-  --sea:#00A862; --sea-ink:#FFFFFF; --deep:#0B0B10; --deep-ink:#F2F7F4;
-  --accent:#00965A; --accent-ink:#FFFFFF; --warn:#B4531A; --warn-bg:#FCECDF; --good:#00804D; --good-bg:#E2F5EA;
-  --shadow:0 1px 1px rgba(11,11,16,.04),0 8px 24px -8px rgba(11,11,16,.12);
+/* ===== Aspecto: azul marino oscuro, todo en tonos de azul ===== */
+:root,:root[data-theme="light"],:root[data-theme="dark"]{
+  --bg:#0A1628; --surface:#12233B; --surface-2:#1A2F4D; --ink:#EAF1FB; --ink-2:#9DB0CA; --line:#243C60;
+  --sea:#2160D4; --sea-ink:#FFFFFF; --deep:#060F1C; --deep-ink:#EAF1FB;
+  --accent:#4C8DFF; --accent-ink:#FFFFFF; --warn:#F5A462; --warn-bg:#3A2716; --good:#6FD3A4; --good-bg:#12332A;
+  --shadow:0 1px 1px rgba(0,0,0,.25),0 10px 28px -12px rgba(0,0,0,.6); color-scheme:dark;
   --display:'Overpass',system-ui,-apple-system,'Segoe UI',sans-serif;
   --text:'Overpass',system-ui,-apple-system,'Segoe UI',sans-serif;
 }
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme="light"]){
-    --bg:#07130D; --surface:#0F2119; --surface-2:#173026; --ink:#EAF7EF; --ink-2:#9DB8AA; --line:#21392E;
-    --sea:#0E6B43; --sea-ink:#F2FBF6; --deep:#020805; --deep-ink:#EAF7EF;
-    --accent:#34D08A; --accent-ink:#04120A; --warn:#F0A66A; --warn-bg:#3A2614; --good:#5FD99B; --good-bg:#0F2E22;
-    --shadow:0 1px 1px rgba(0,0,0,.3),0 10px 28px -10px rgba(0,0,0,.6); color-scheme:dark;
-  }
-}
-:root[data-theme="dark"]{
-  --bg:#07130D; --surface:#0F2119; --surface-2:#173026; --ink:#EAF7EF; --ink-2:#9DB8AA; --line:#21392E;
-  --sea:#0E6B43; --sea-ink:#F2FBF6; --deep:#020805; --deep-ink:#EAF7EF;
-  --accent:#34D08A; --accent-ink:#04120A; --warn:#F0A66A; --warn-bg:#3A2614; --good:#5FD99B; --good-bg:#0F2E22;
-  --shadow:0 1px 1px rgba(0,0,0,.3),0 10px 28px -10px rgba(0,0,0,.6); color-scheme:dark;
-}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0A1628; --surface:#12233B; --surface-2:#1A2F4D; --ink:#EAF1FB; --ink-2:#9DB0CA; --line:#243C60;
+  --sea:#2160D4; --sea-ink:#FFFFFF; --deep:#060F1C; --deep-ink:#EAF1FB;
+  --accent:#4C8DFF; --accent-ink:#FFFFFF; --warn:#F5A462; --warn-bg:#3A2716; --good:#6FD3A4; --good-bg:#12332A;
+  --shadow:0 1px 1px rgba(0,0,0,.25),0 10px 28px -12px rgba(0,0,0,.6); color-scheme:dark;}}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--bg:#0A1628; --surface:#12233B; --surface-2:#1A2F4D; --ink:#EAF1FB; --ink-2:#9DB0CA; --line:#243C60;
+  --sea:#2160D4; --sea-ink:#FFFFFF; --deep:#060F1C; --deep-ink:#EAF1FB;
+  --accent:#4C8DFF; --accent-ink:#FFFFFF; --warn:#F5A462; --warn-bg:#3A2716; --good:#6FD3A4; --good-bg:#12332A;
+  --shadow:0 1px 1px rgba(0,0,0,.25),0 10px 28px -12px rgba(0,0,0,.6); color-scheme:dark;}}
+.btn.primary{box-shadow:0 6px 16px -8px rgba(76,141,255,.7)}
+.iconbtn,.btn{background:var(--surface);border-color:var(--line)}
 body{font-size:15.5px;line-height:1.5}
 .num{letter-spacing:-.015em}
 h2{font-weight:800;font-size:18px;letter-spacing:-.01em}
@@ -360,7 +356,7 @@ h2{font-weight:800;font-size:18px;letter-spacing:-.01em}
 .card.hero .label,.card.hero .sub{color:inherit;opacity:.75}
 .card.hero .bar{background:rgba(255,255,255,.28)}
 .card.hero .grp{background:rgba(255,255,255,.16);color:inherit}.card.hero .chev{color:inherit}
-.card.hero .hero-v.neg{color:#FFE0CC}.card.hero .catchip.none{background:rgba(255,255,255,.92);color:#9A4310}
+.card.hero .hero-v.neg{color:#FFE0CC}.card.hero .catchip.none{background:rgba(255,255,255,.92);color:#A3470F}
 .gear{color:var(--ink)}
 .hero-v{font-size:50px;font-weight:800;letter-spacing:-.035em}
 /* cuentas */
@@ -395,6 +391,8 @@ nav.tabs button:hover{color:#fff}
 nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent-ink)}
 .toast{background:var(--deep);color:var(--deep-ink);border-radius:14px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.card.hero{background:linear-gradient(135deg,#2B6EE6,#1A4BA8)}
+.netcard{background:linear-gradient(135deg,#2160D4,#173F8C);color:#fff}
 </style>
 
 <div class="app">
@@ -471,7 +469,7 @@ function defaultPlans(){return [{from:'2026-09',extra:0,
   fixedItems:FIXED.map(function(r,i){return {id:'f'+i,name:r[1],amount:r[2]};}),
   slices:[
    {id:'ahorro',name:'Ahorro',color:'#2E7D6B',kind:'save'},
-   {id:'fijos',name:'Gastos fijos',color:'#394867',kind:'fixed'},
+   {id:'fijos',name:'Gastos fijos',color:'#6F84B0',kind:'fixed'},
    {id:'viajes',name:'Viajes',color:'#F2A541',kind:'pct',value:60},
    {id:'imprevistos',name:'Imprevistos',color:'#E4572E',kind:'pct',value:40},
    {id:'ocio',name:'Ocio y gastos',color:'#4F9DDE',kind:'leis'}]}];}
@@ -483,7 +481,7 @@ try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&saved.plan
   if(saved.sal)state.sal=saved.sal;if(saved.learn)state.learn=saved.learn;state.setup=!!saved.setup;state.accounts=saved.accounts||[];
   if(saved.open)state.open=saved.open;
   if(saved.mode==='own'&&Array.isArray(saved.userTx)){state.mode='own';state.userTx=saved.userTx;TX=state.userTx;var lm=TX.reduce(function(m,t){return t.ym>m?t.ym:m;},'');if(lm)state.ym=lm;}}}catch(e){}
-var DEFCOL={ahorro:'#2E7D6B',fijos:'#394867',viajes:'#F2A541',imprevistos:'#E4572E',ocio:'#4F9DDE'};
+var DEFCOL={ahorro:'#2E7D6B',fijos:'#6F84B0',viajes:'#F2A541',imprevistos:'#E4572E',ocio:'#4F9DDE'};
 state.plans.forEach(function(p){p.slices.forEach(function(x){if(DEFCOL[x.id])x.color=DEFCOL[x.id];if(x.kind==='rest')x.kind='leis';});});
 function persist(){autoCache={};try{localStorage.setItem(KEY,JSON.stringify({plans:state.plans,goals:state.goals,cats:state.cats,mode:state.mode,userTx:state.userTx,open:state.open,extras:state.extras,saveRules:state.saveRules,setup:state.setup,accounts:state.accounts,sal:state.sal,learn:state.learn}));}catch(e){}}
 /* privacidad: false = oculto (por defecto) */
