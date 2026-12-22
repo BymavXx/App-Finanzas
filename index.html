@@ -137,6 +137,12 @@ h2{font-family:var(--display);font-size:17px;font-weight:600;margin:0;text-wrap:
 
 /* fijos */
 .fxrow{display:grid;grid-template-columns:minmax(0,1fr) 104px 34px;gap:8px;align-items:center}
+.fxrow .fxm{grid-column:1/3}.fxrow .fxm input{font-size:13px}
+.fxlist .fxrow+.fxrow{border-top:1px solid var(--line);padding-top:10px}
+.fxreal{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.fxreal li{display:flex;flex-direction:column;gap:4px}
+.fxreal .r1{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.fxreal .tx-list{font-size:12.5px;color:var(--ink-2)}
 .fxlist{display:flex;flex-direction:column;gap:8px}
 .inwrap{position:relative;display:block}
 .inwrap .in{padding-right:26px;text-align:right}
@@ -483,12 +489,29 @@ function sliceForKind(plan,k){
   if(k==='imprevistos')return plan.slices.find(function(x){return x.id==='imprevistos';})||plan.slices.find(function(x){return /imprevist|emergenc|salud/i.test(x.name);});
   return null;
 }
+/* gasto fijo real: el movimiento del extracto que corresponde a un gasto fijo teórico.
+   «match» son textos separados por comas (spotify, oil…) o un importe exacto (500). Sin «match», se usa el nombre. */
+function fixedItemOf(t,plan){
+  if(t.type!=='out')return null;plan=plan||planFor(t.ym);var n=normName(t.name);
+  for(var i=0;i<plan.fixedItems.length;i++){var f=plan.fixedItems[i],terms=String(f.match||'').split(',').map(function(x){return x.trim();}).filter(Boolean);
+    if(terms.length){if(terms.some(function(term){
+        if(/^\d+([.,]\d+)?\s*€?$/.test(term))return Math.abs(t.amount-parseFloat(term.replace(',','.')))<0.01;
+        var q=normName(term).trim();return q.length>=2&&n.indexOf(q)>-1;}))return f;}
+    else if(normName(f.name).split(' ').some(function(w){return w.length>=4&&n.indexOf(' '+w+' ')>-1;}))return f;}
+  return null;
+}
+function fixedReal(ym){
+  var plan=planFor(ym),by={},other=[];
+  TX.forEach(function(t){if(t.ym!==ym||t.type!=='out'||catOf(t)!=='fijos')return;var f=fixedItemOf(t,plan);if(f){(by[f.id]=by[f.id]||[]).push(t);}else other.push(t);});
+  return {by:by,other:other};
+}
 function autoCat(t){
   if(t.type!=='out')return null;
   if(t.id in autoCache)return autoCache[t.id];
   var plan=planFor(t.ym),n=normName(t.name),res=null,lk=learnKey(t.name);
-  if(lk&&state.learn&&state.learn[lk]&&plan.slices.some(function(x){return x.id===state.learn[lk];}))res=state.learn[lk];
-  if(!res&&plan.fixedItems.some(function(f){return normName(f.name).split(' ').some(function(w){return w.length>=4&&n.indexOf(' '+w+' ')>-1;});})){var fs=sliceForKind(plan,'fijos');if(fs)res=fs.id;}
+  /* primero los gastos fijos: así un pago fijo nunca resta también de Ocio u otra parte */
+  if(fixedItemOf(t,plan)){var fs=sliceForKind(plan,'fijos');if(fs)res=fs.id;}
+  if(!res&&lk&&state.learn&&state.learn[lk]&&plan.slices.some(function(x){return x.id===state.learn[lk];}))res=state.learn[lk];
   if(!res)['fijos','viajes','imprevistos','ocio'].some(function(k){
     if(!new RegExp('(^|[^a-z])('+AUTO_KW[k].split('|').map(function(w){return w.replace(/[.*+?^${}()[\]\\]/g,'\\$&').replace(/ $/,'(?![a-z])');}).join('|')+')').test(n.trim()))return false;
     var sl=sliceForKind(plan,k);if(sl){res=sl.id;return true;}return false;});
@@ -848,9 +871,24 @@ function viewFijos(){
   h+='<section class="card"><div class="fxlist" id="fxlist">'+fx.map(function(it,i){
     return '<div class="fxrow" data-i="'+i+'"><input class="in" data-f="name" value="'+esc(it.name)+'" maxlength="28" aria-label="Nombre del gasto fijo">'+
      '<span class="inwrap"><input class="in" data-f="amount" type="number" min="0" step="0.01" inputmode="decimal" value="'+it.amount+'" aria-label="Importe mensual"><span>€</span></span>'+
-     '<button class="x" data-action="rm-fx" data-i="'+i+'" aria-label="Quitar '+esc(it.name)+'">×</button></div>';}).join('')+'</div>'+
+     '<button class="x" data-action="rm-fx" data-i="'+i+'" aria-label="Quitar '+esc(it.name)+'">×</button>'+
+     '<span class="fxm"><input class="in" data-f="match" value="'+esc(it.match||'')+'" maxlength="80" placeholder="En el extracto aparece como… (ej. spotify, oil, 500)" aria-label="Cómo aparece en el extracto"></span></div>';}).join('')+'</div>'+
+    '<div class="note" style="margin-top:10px">En la segunda línea pon cómo aparece cada pago en el extracto, separado por comas. Un número, como 500, busca un pago de ese importe exacto. Si la dejas vacía, se busca por el nombre.</div>'+
     '<div class="actions" style="justify-content:space-between;margin-top:14px"><button class="btn ghost" data-action="add-fx">+ Añadir gasto fijo</button><button class="btn primary" id="fxSave" data-action="save-fx" disabled>Guardar cambios</button></div></section>';
+  h+=fixedRealCard(state.ym);
   return h;
+}
+function fixedRealCard(ym){
+  var plan=planFor(ym),fr=fixedReal(ym),theo=fixedTotal(plan),real=0,rows='';
+  plan.fixedItems.forEach(function(f){var list=fr.by[f.id]||[],r=list.reduce(function(a,t){return a+t.amount;},0),tA=+f.amount||0;real+=r;
+    var pill=!list.length?'<span class="pill mute">Pendiente</span>':r>tA+0.005?'<span class="pill bad">'+eur(r-tA)+' más</span>':r<tA-0.005?'<span class="pill mute">Faltan '+eur(tA-r)+'</span>':'<span class="pill ok">Pagado</span>';
+    rows+='<li><div class="r1"><b>'+esc(f.name)+'</b><span class="num">'+eur(r)+' / '+eur(tA)+'</span></div><div class="r1"><span class="tx-list">'+(list.length?list.map(function(t){return esc(t.name)+' ('+t.day+' '+MES3[+ym.slice(5)-1]+')';}).join(', '):'Aún no ha llegado en el extracto')+'</span>'+pill+'</div>'+
+      '<div class="bar" aria-hidden="true"><i style="width:'+Math.min(100,tA?r/tA*100:0)+'%;background:'+(r>tA+0.005?'var(--warn)':'var(--accent)')+'"></i></div></li>';});
+  var oth=fr.other.reduce(function(a,t){return a+t.amount;},0);real+=oth;
+  if(fr.other.length)rows+='<li><div class="r1"><b>Otros gastos fijos</b><span class="num">'+eur(oth)+'</span></div><span class="tx-list">'+fr.other.map(function(t){return esc(t.name);}).join(', ')+'. Añade su texto a un gasto fijo para que cuenten en él.</span></li>';
+  return '<section class="card"><div class="head-row"><h2>Real de '+ymLabel(ym)+'</h2><span class="num"><b>'+eur(real)+'</b> / '+eur(theo)+'</span></div>'+
+   '<div class="sub">Lo que ha llegado en el extracto frente a lo previsto. Cada pago cuenta una sola vez, como gasto fijo, y no resta de Ocio ni de otras partes.</div>'+
+   '<ul class="fxreal">'+(rows||'<li class="sub">No tienes gastos fijos.</li>')+'</ul></section>';
 }
 function fxDirty(){var b=document.getElementById('fxSave');if(b)b.disabled=JSON.stringify(fx)===fxBase;var t=document.getElementById('fxTotal');if(t&&ui.fx)t.textContent=eur(fxTotal());}
 
@@ -1100,10 +1138,10 @@ function wizRender(focusSel){
      '<div class="segc" role="group" aria-label="Gastos fijos"><button data-action="wiz-hasfx" data-v="1" aria-pressed="'+w.hasFixed+'">Sí, tengo</button><button data-action="wiz-hasfx" data-v="0" aria-pressed="'+!w.hasFixed+'">No tengo</button></div>';
     if(w.hasFixed){
       h+='<div style="display:flex;flex-direction:column;gap:8px">'+w.fixed.map(function(f,i){
-        return '<div class="wfx"><input class="in" data-w="fx-name" data-i="'+i+'" value="'+esc(f.name)+'" maxlength="30" aria-label="Nombre del gasto fijo"><span class="inwrap"><input class="in num" data-w="fx-amount" data-i="'+i+'" type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="'+esc(f.amount)+'" aria-label="Importe al mes"><span>€</span></span><button class="x" data-action="wiz-rmfx" data-i="'+i+'" aria-label="Quitar '+esc(f.name)+'">×</button></div>';}).join('')+'</div>'+
+        return '<div class="wfx"><input class="in" data-w="fx-name" data-i="'+i+'" value="'+esc(f.name)+'" maxlength="30" aria-label="Nombre del gasto fijo"><span class="inwrap"><input class="in num" data-w="fx-amount" data-i="'+i+'" type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="'+esc(f.amount)+'" aria-label="Importe al mes"><span>€</span></span><button class="x" data-action="wiz-rmfx" data-i="'+i+'" aria-label="Quitar '+esc(f.name)+'">×</button><input class="in" data-w="fx-match" data-i="'+i+'" style="grid-column:1/3;font-size:13px" value="'+esc(f.match||'')+'" maxlength="80" placeholder="En el extracto aparece como… (ej. spotify, oil, 500)" aria-label="Cómo aparece en el extracto"></div>';}).join('')+'</div>'+
        '<button class="btn ghost" data-action="wiz-addfx" style="align-self:flex-start">+ Añadir gasto fijo</button>'+
        '<div class="sum"><span class="sub">Total al mes</span><b class="num" id="wFxT">'+eur(wizFixedTotal())+'</b></div>'+
-       '<div class="note">Los que dejes a 0 € no se guardan. Podrás cambiarlos cuando quieras en la pestaña Fijos.</div>';
+       '<div class="note">En la segunda línea pon cómo aparece el pago en el extracto (por ejemplo «spotify» u «oil», o el importe exacto, como 500). Así el pago real cuenta una sola vez, como gasto fijo. Los que dejes a 0 € no se guardan. Podrás cambiarlos cuando quieras en la pestaña Fijos.</div>';
     }
   }else if(st===2){
     h+='<div class="sub">¿Cuánto quieres apartar cada mes a tu cuenta de ahorro? Puede ser una cantidad fija o un porcentaje de tus ingresos.</div>'+saveForm()+
@@ -1166,7 +1204,7 @@ function wizNext(){
 }
 function wizFinish(){
   var w=wiz;
-  var fixedItems=w.hasFixed?w.fixed.filter(function(f){return (+f.amount||0)>0;}).map(function(f,i){return {id:'f'+i,name:(f.name||'').trim()||'Gasto fijo',amount:+f.amount};}):[];
+  var fixedItems=w.hasFixed?w.fixed.filter(function(f){return (+f.amount||0)>0;}).map(function(f,i){return {id:'f'+i,name:(f.name||'').trim()||'Gasto fijo',amount:+f.amount,match:(f.match||'').trim()};}):[];
   var slices=[{id:'ahorro',name:'Ahorro',color:DEFCOL.ahorro,kind:'save'},{id:'fijos',name:'Gastos fijos',color:DEFCOL.fijos,kind:'fixed'}]
     .concat(w.parts.map(function(x){return {id:x.id,name:(x.name||'').trim()||'Sin nombre',color:x.color,kind:'pct',value:+x.value||0};}));
   if(w.leis.on)slices.push({id:'ocio',name:(w.leis.name||'').trim()||'Ocio y gastos',color:DEFCOL.ocio,kind:'leis',base:Math.max(0,+w.leis.value||0)});
@@ -1280,7 +1318,7 @@ function savePlan(){
 function saveFx(){
   var base=clone(planFor(state.ym));
   base.from=state.ym;
-  base.fixedItems=fx.map(function(i,n){return {id:i.id||('f'+Date.now()+n),name:(i.name||'').trim()||'Sin nombre',amount:Math.max(0,+i.amount||0)};});
+  base.fixedItems=fx.map(function(i,n){return {id:i.id||('f'+Date.now()+n),name:(i.name||'').trim()||'Sin nombre',amount:Math.max(0,+i.amount||0),match:(i.match||'').trim()};});
   upsertPlan(base);fxInit();render();toast('Gastos fijos guardados desde '+ymLabel(state.ym));
 }
 
@@ -1434,7 +1472,7 @@ document.addEventListener('input',function(e){
   if(saveDraft&&t.id==='saveIn'){saveDraft.value=t.value;saveCheck();if(wiz)wizGate();return;}
   if(wiz&&t.dataset.w){var w=t.dataset.w,ix=+t.dataset.i;
     if(w==='acc-name')wiz.accounts[ix].name=t.value;else if(w==='acc-saldo')wiz.accounts[ix].saldo=t.value;
-    else if(w==='fx-name')wiz.fixed[ix].name=t.value;else if(w==='fx-amount'){wiz.fixed[ix].amount=t.value;var ft=$('#wFxT');if(ft)ft.textContent=eur(wizFixedTotal());}
+    else if(w==='fx-name')wiz.fixed[ix].name=t.value;else if(w==='fx-match')wiz.fixed[ix].match=t.value;else if(w==='fx-amount'){wiz.fixed[ix].amount=t.value;var ft=$('#wFxT');if(ft)ft.textContent=eur(wizFixedTotal());}
     else if(w==='leis-name')wiz.leis.name=t.value;else if(w==='leis-value'){wiz.leis.value=t.value;wizSum();}
     else if(w==='part-name')wiz.parts[ix].name=t.value;else if(w==='part-value'){wiz.parts[ix].value=t.value;wizSum();}
     wizGate();return;}
