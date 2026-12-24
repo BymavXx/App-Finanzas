@@ -1081,9 +1081,66 @@ function parseCSV(text){
     var ord=desc?rows:rows.slice().reverse(),best=null;ord.forEach(function(r){if(r.bal!=null&&(!best||k(r)>k(best)))best=r;});if(best)rows.lastBal=best.bal;}
   return rows;
 }
-function importCSV(text){
-  var rows=parseCSV(text);
-  if(!rows.length){dataError('No he encontrado movimientos en ese archivo. Debe tener columnas de fecha, concepto e importe.');return;}
+/* ---------- extractos en PDF (pdf.js, se carga solo cuando hace falta) ---------- */
+var PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+function isPDF(f){return /\.pdf$/i.test(f.name||'')||f.type==='application/pdf';}
+function loadScript(src){return new Promise(function(ok,ko){var s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=ko;document.head.appendChild(s);});}
+var pdfReady=null;
+function loadPDFJS(){
+  /* el worker se carga como script normal: pdf.js lo usa en el hilo principal */
+  if(!pdfReady)pdfReady=loadScript(PDFJS+'pdf.min.js').then(function(){return loadScript(PDFJS+'pdf.worker.min.js');}).then(function(){window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';return window.pdfjsLib;});
+  return pdfReady;
+}
+function readStatement(file){
+  if(!isPDF(file))return readText(file).then(parseCSV);
+  return Promise.all([loadPDFJS(),file.arrayBuffer()]).then(function(r){return r[0].getDocument({data:new Uint8Array(r[1]),isEvalSupported:false}).promise;})
+   .then(function(doc){var ps=[];for(var i=1;i<=doc.numPages;i++)ps.push(doc.getPage(i).then(function(pg){return pg.getTextContent();}));return Promise.all(ps);})
+   .then(function(pages){var lines=[];
+     pages.forEach(function(tc){var rows=[];
+       tc.items.forEach(function(it){var s=(it.str||'').trim();if(!s)return;var x=it.transform[4],y=it.transform[5];
+         var row=rows.find(function(r){return Math.abs(r.y-y)<3;});if(!row){row={y:y,items:[]};rows.push(row);}row.items.push({x:x,s:s});});
+       rows.sort(function(a,b){return b.y-a.y;}).forEach(function(r){lines.push(r.items.sort(function(a,b){return a.x-b.x;}).map(function(i){return i.s;}));});});
+     var out=parsePDFLines(lines);out.pdf=true;return out;},function(){var o=[];o.pdf=true;return o;});
+}
+/* cada línea: [fecha] [fecha valor] concepto … importe [saldo] */
+function parsePDFLines(lines){
+  var AMT=/^[-−+]?\s?\d{1,3}(\.\d{3})*,\d{2}\s?€?$|^[-−+]?\d+,\d{2}\s?€?$|^[-−+]?\d+\.\d{2}\s?€?$/;
+  var DT=/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?$/;
+  var yr=null,all=lines.map(function(l){return l.join(' ');}).join('\n'),m=all.match(/\b\d{1,2}[\/.-]\d{1,2}[\/.-](20\d{2})\b/);if(m)yr=+m[1];if(!yr)yr=new Date().getFullYear();
+  var rows=[],last=null,anchor=null;
+  lines.forEach(function(toks){
+    toks=toks.reduce(function(a,t){return a.concat(t.split(/\s{2,}/));},[]).filter(Boolean);
+    var txt=toks.join(' ');
+    if(/saldo (anterior|inicial)/i.test(txt)){var sa=toks.filter(function(t){return AMT.test(t.replace(/\s/g,''));}).pop();if(sa)anchor=parseNum(sa.replace('−','-').replace(/\s/g,''));last=null;return;}
+    if(/saldo final|^total|suma de/i.test(txt)){last=null;return;}
+    var d=toks[0]&&toks[0].match(DT);
+    if(!d){var mm=txt.match(/^(\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?)\s+(.*)$/);if(mm){d=mm[1].match(DT);toks=[mm[1]].concat(mm[2].split(' '));}}
+    if(!d){/* línea de continuación del concepto */
+      if(last&&!toks.some(function(t){return AMT.test(t);})&&txt.length<80&&last.name.length<70)last.name+=' '+txt;return;}
+    var i=1;if(toks[1]&&DT.test(toks[1]))i=2;
+    var amts=[];for(var k=toks.length-1;k>=i&&AMT.test(toks[k].replace(/\s/g,''));k--)amts.unshift(toks[k]);
+    if(!amts.length){last=null;return;}
+    var name=toks.slice(i,toks.length-amts.length).join(' ').replace(/\s+/g,' ').trim();
+    var day=+d[1],mo=+d[2],y=d[3]?(d[3].length===2?2000+(+d[3]):+d[3]):yr;if(mo<1||mo>12||day<1||day>31){last=null;return;}
+    var raw=amts.length>=2?amts[amts.length-2]:amts[0],num=parseNum(raw.replace('−','-').replace(/\s/g,'')),bal=amts.length>=2?parseNum(amts[amts.length-1].replace('−','-').replace(/\s/g,'')):null;
+    if(isNaN(num)||num===0){last=null;return;}
+    var r={ym:y+'-'+String(mo).padStart(2,'0'),day:day,name:name||'Movimiento',amount:Math.abs(num),type:num<0?'out':'in',signed:/^[-−+]/.test(raw.trim())};
+    if(bal!=null&&!isNaN(bal))r.bal=bal;
+    rows.push(r);last=r;
+  });
+  /* importes sin signo: se deduce con el saldo de la fila anterior en el tiempo */
+  var key=function(r){return r.ym+'-'+String(r.day).padStart(2,'0');},desc=rows.length>1&&key(rows[0])>=key(rows[rows.length-1]);
+  /* si el extracto marca los cargos con «-», los importes sin signo son ingresos */
+  var hasNeg=rows.some(function(r){return r.signed&&r.type==='out';});
+  rows.forEach(function(r,ix){if(r.signed||r.bal==null||hasNeg)return;var o=rows[desc?ix+1:ix-1],ob=o&&o.bal!=null?o.bal:(!o&&anchor!=null&&!isNaN(anchor)?anchor:null);if(ob==null){r.type='out';return;}
+    var diff=r.bal-ob;if(Math.abs(Math.abs(diff)-r.amount)<0.02)r.type=diff>0?'in':'out';else r.type='out';});
+  rows.forEach(function(r){delete r.signed;});
+  if(rows.length){var best=null,ord=desc?rows:rows.slice().reverse();ord.forEach(function(r){if(r.bal!=null&&(!best||key(r)>key(best)))best=r;});if(best)rows.lastBal=best.bal;}
+  return rows;
+}
+function importCSV(text){importRows(parseCSV(text));}
+function importRows(rows){
+  if(!rows.length){dataError(rows.pdf?'No he encontrado movimientos en ese PDF. Si es un extracto escaneado (una foto), descárgalo de la web del banco en PDF o CSV.':'No he encontrado movimientos en ese archivo. Debe tener columnas de fecha, concepto e importe.');return;}
   if(state.mode==='demo'){state.mode='own';state.userTx=[];TX=state.userTx;state.open={ahorro:0,gasto:0};state.cats={};}
   var key=function(t){return t.ym+'-'+t.day+'|'+t.name+'|'+t.amount.toFixed(2)+'|'+t.type;},have={},seen={},added=0,dup=0;
   TX.forEach(function(t){var k=key(t);have[k]=(have[k]||0)+1;});
@@ -1110,8 +1167,8 @@ function openData(){
    '<div class="actions" style="justify-content:flex-start"><button class="btn primary" data-action="export-json">Descargar copia</button>'+
    '<label class="btn">Cargar copia<input type="file" id="fJson" accept=".json,application/json" hidden></label></div>'+
    '<div class="label">Movimientos del banco</div>'+
-   '<div class="sub">Exporta los movimientos desde la web de tu banco (CSV), guárdalos en Drive y elígelos aquí. Se añaden sin repetir los que ya tienes. No incluyas las transferencias a tu cuenta de ahorro: la app ya las calcula.</div>'+
-   '<div class="actions" style="justify-content:flex-start"><label class="btn primary">Importar CSV<input type="file" id="fCsv" accept=".csv,.txt,text/csv,text/plain" hidden></label>'+
+   '<div class="sub">Exporta los movimientos desde la web de tu banco (CSV o PDF), guárdalos en Drive y elígelos aquí. Se añaden sin repetir los que ya tienes. No incluyas las transferencias a tu cuenta de ahorro: la app ya las calcula.</div>'+
+   '<div class="actions" style="justify-content:flex-start"><label class="btn primary">Importar extracto (CSV o PDF)<input type="file" id="fCsv" accept=".csv,.txt,.pdf,text/csv,text/plain,application/pdf" hidden></label>'+
    '<button class="btn" data-action="export-csv">Descargar movimientos (CSV)</button></div>'+
    '<div class="label">Saldos de partida</div>'+
    '<div class="sub">Lo que había en cada cuenta antes del primer movimiento'+(own?'':' de ejemplo')+'. A partir de aquí la app suma ingresos y resta gastos.</div>'+
@@ -1204,7 +1261,7 @@ function wizRender(focusSel){
       return '<div class="wacc" data-i="'+i+'"><input class="in" data-w="acc-name" data-i="'+i+'" value="'+esc(a.name)+'" maxlength="30" aria-label="Nombre de la cuenta '+(i+1)+'">'+
        '<div class="segc" role="group" aria-label="Uso de la cuenta"><button data-action="wiz-kind" data-i="'+i+'" data-v="gasto" aria-pressed="'+(a.kind==='gasto')+'">Día a día</button><button data-action="wiz-kind" data-i="'+i+'" data-v="ahorro" aria-pressed="'+(a.kind==='ahorro')+'">Ahorro</button></div>'+
        '<div class="field"><label class="sub" for="wb'+i+'">Saldo actual</label><span class="inwrap" style="width:140px"><input id="wb'+i+'" class="in num" data-w="acc-saldo" data-i="'+i+'" type="number" step="0.01" inputmode="decimal" placeholder="'+(a.bal!=null?String(a.bal):'0')+'" value="'+esc(a.saldo)+'"><span>€</span></span></div>'+
-       '<div class="field"><label class="btn">'+(a.tx?'Cambiar extracto':'Subir extracto (CSV)')+'<input type="file" class="wcsv" data-i="'+i+'" accept=".csv,.txt,text/csv,text/plain" hidden></label>'+info+'</div></div>';}).join('')+
+       '<div class="field"><label class="btn">'+(a.tx?'Cambiar extracto':'Subir extracto (CSV o PDF)')+'<input type="file" class="wcsv" data-i="'+i+'" accept=".csv,.txt,.pdf,text/csv,text/plain,application/pdf" hidden></label>'+info+'</div></div>';}).join('')+
      '<div class="sub" id="wErr" style="color:var(--warn)" hidden></div>'+
      '<div class="note">De las cuentas de día a día se cogen los ingresos y gastos. De las de ahorro solo el saldo, porque la app ya calcula lo que apartas. El extracto es obligatorio en las cuentas de día a día. Todo se queda en este dispositivo.</div>';
   }else if(st===1){
@@ -1244,7 +1301,7 @@ function wizMissing(){
   if(w.step===0){
     for(var i=0;i<w.accounts.length;i++){var a=w.accounts[i];
       if(!(a.name||'').trim())return 'Ponle nombre a la cuenta '+(i+1)+'.';
-      if(a.kind==='gasto'&&!a.tx)return 'Sube el extracto (CSV) de «'+a.name.trim()+'». Es obligatorio en las cuentas de día a día.';
+      if(a.kind==='gasto'&&!a.tx)return 'Sube el extracto (CSV o PDF) de «'+a.name.trim()+'». Es obligatorio en las cuentas de día a día.';
       if(isNaN(parseFloat(a.saldo))&&a.bal==null)return 'Falta el saldo actual de «'+a.name.trim()+'». Escríbelo o sube un extracto que lo incluya.';}
     if(!w.accounts.some(function(a){return a.kind==='gasto';}))return 'Necesitas al menos una cuenta de día a día, que es de donde salen tus ingresos y gastos.';
   }else if(w.step===1&&w.hasFixed){
@@ -1303,9 +1360,10 @@ function wizFinish(){
   toast(txs.length?'Listo. Categoriza tus gastos en Movimientos.':'Listo. Verás datos de ejemplo hasta que importes tu extracto.');
 }
 function wizCsv(i,file){
-  readText(file).then(function(t){
-    var rows=parseCSV(t),a=wiz&&wiz.accounts[i];if(!a)return;
-    if(!rows.length){var e=$('#wErr');if(e){e.textContent='No he encontrado movimientos en «'+file.name+'». Debe tener columnas de fecha, concepto e importe.';e.hidden=false;}return;}
+  var e0=$('#wErr');if(e0&&isPDF(file)){e0.textContent='Leyendo el PDF…';e0.hidden=false;}
+  readStatement(file).then(function(rows){
+    var a=wiz&&wiz.accounts[i];if(!a)return;
+    if(!rows.length){var e=$('#wErr');if(e){e.textContent='No he encontrado movimientos en «'+file.name+'». '+(rows.pdf?'Si es un PDF escaneado (una foto), descárgalo de la web del banco en PDF o CSV.':'Debe tener columnas de fecha, concepto e importe.');e.hidden=false;}return;}
 a.tx=rows;a.bal=rows.lastBal!=null?rows.lastBal:null;a.file=file.name;wizRender();
   });
 }
@@ -1528,7 +1586,7 @@ document.addEventListener('change',function(e){
   if(e.target.dataset&&e.target.dataset.r&&e.target.dataset.r!=='name'){persist();repRefresh();return;}
   if(wiz&&id==='wEd'){wiz.editable=e.target.checked;wizRender('#wEd');return;}
   if(wiz&&e.target.classList.contains('wcsv')){var wf=e.target.files&&e.target.files[0],wi=+e.target.dataset.i;e.target.value='';if(wf)wizCsv(wi,wf);return;}
-  if(id==='fJson'||id==='fCsv'){var file=e.target.files&&e.target.files[0];e.target.value='';if(file)readText(file).then(function(t){id==='fJson'?prepareJSON(t):importCSV(t);});return;}
+  if(id==='fJson'||id==='fCsv'){var file=e.target.files&&e.target.files[0];e.target.value='';if(file){if(id==='fCsv'){if(isPDF(file))toast('Leyendo el PDF…');readStatement(file).then(importRows,function(){dataError('No he podido leer ese archivo.');});}else readText(file).then(function(t){prepareJSON(t);});}return;}
   if(id==='oAh'||id==='oGa'){var v=parseFloat(e.target.value);state.open[id==='oAh'?'ahorro':'gasto']=isNaN(v)?0:v;persist();render();return;}
   if(e.target.id==='selMonth'||e.target.id==='selYear'){state.ym=$('#selYear').value+'-'+(($('#selMonth')||{}).value||state.ym.slice(5));render();}
 });
