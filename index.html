@@ -462,8 +462,8 @@ var DEMO_OPEN={ahorro:4347.5,gasto:942.2};
 function balances(ym){
   var a=state.open.ahorro,g=state.open.gasto;
   monthsUpTo(ym).forEach(function(m){
-    var c=calc(m),exp=expOf(m);
-    a+=c.save;g+=c.inc-exp-c.save;});
+    var c=calc(m),exp=expOf(m),sr=TX.filter(function(t){return t.ym===m&&isSaveTx(t);}).reduce(function(s,t){return s+t.amount;},0),sv=sr>0?sr:c.save;
+    a+=sv;g+=c.inc-exp-sv;});
   return {ahorro:a,gasto:g};
 }
 function defaultPlans(){return [{from:'2026-09',extra:0,
@@ -476,15 +476,15 @@ function defaultPlans(){return [{from:'2026-09',extra:0,
    {id:'ocio',name:'Ocio y gastos',color:'#4F9DDE',kind:'leis'}]}];}
 function defaultGoals(){return [{id:'g1',name:'Viaje a China',cat:'viajes',target:1500,date:'2027-09'}];}
 
-var state={learn:{},sal:null,setup:false,accounts:[],saveRules:null,extras:{},sel:null,ym:'2026-12',tab:'resumen',view:'mes',mov:'out',filter:'all',plans:defaultPlans(),goals:defaultGoals(),cats:{},mode:'demo',userTx:[],open:{ahorro:DEMO_OPEN.ahorro,gasto:DEMO_OPEN.gasto}};
+var state={saveDest:'',learn:{},sal:null,setup:false,accounts:[],saveRules:null,extras:{},sel:null,ym:'2026-12',tab:'resumen',view:'mes',mov:'out',filter:'all',plans:defaultPlans(),goals:defaultGoals(),cats:{},mode:'demo',userTx:[],open:{ahorro:DEMO_OPEN.ahorro,gasto:DEMO_OPEN.gasto}};
 try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&saved.plans&&saved.plans[0]&&saved.plans[0].fixedItems){state.plans=saved.plans;state.goals=saved.goals||[];state.cats=saved.cats||{};state.extras=saved.extras||{};
   if(Array.isArray(saved.saveRules)&&saved.saveRules.length)state.saveRules=saved.saveRules;
-  if(saved.sal)state.sal=saved.sal;if(saved.learn)state.learn=saved.learn;state.setup=!!saved.setup;state.accounts=saved.accounts||[];
+  if(saved.sal)state.sal=saved.sal;if(saved.learn)state.learn=saved.learn;if(saved.saveDest)state.saveDest=saved.saveDest;state.setup=!!saved.setup;state.accounts=saved.accounts||[];
   if(saved.open)state.open=saved.open;
   if(saved.mode==='own'&&Array.isArray(saved.userTx)){state.mode='own';state.userTx=saved.userTx;TX=state.userTx;var lm=TX.reduce(function(m,t){return t.ym>m?t.ym:m;},'');if(lm)state.ym=lm;}}}catch(e){}
 var DEFCOL={ahorro:'#2E7D6B',fijos:'#6F84B0',viajes:'#F2A541',imprevistos:'#E4572E',ocio:'#4F9DDE'};
 state.plans.forEach(function(p){p.slices.forEach(function(x){if(DEFCOL[x.id])x.color=DEFCOL[x.id];if(x.kind==='rest')x.kind='leis';});});
-function persist(){autoCache={};try{localStorage.setItem(KEY,JSON.stringify({plans:state.plans,goals:state.goals,cats:state.cats,mode:state.mode,userTx:state.userTx,open:state.open,extras:state.extras,saveRules:state.saveRules,setup:state.setup,accounts:state.accounts,sal:state.sal,learn:state.learn}));}catch(e){}}
+function persist(){autoCache={};try{localStorage.setItem(KEY,JSON.stringify({plans:state.plans,goals:state.goals,cats:state.cats,mode:state.mode,userTx:state.userTx,open:state.open,extras:state.extras,saveRules:state.saveRules,setup:state.setup,accounts:state.accounts,sal:state.sal,learn:state.learn,saveDest:state.saveDest}));}catch(e){}}
 /* privacidad: false = oculto (por defecto) */
 var UIKEY='cuentas-claras-ui-v1',MASK='••••\u00a0€';
 var ui={card:false,group:false,fx:false,leis:false,rep:false};
@@ -579,13 +579,17 @@ function fixedReal(ym){
   TX.forEach(function(t){if(t.ym!==ym||t.type!=='out'||catOf(t)!=='fijos')return;var f=fixedItemOf(t,plan);if(f){(by[f.id]=by[f.id]||[]).push(t);}else other.push(t);});
   return {by:by,other:other};
 }
+function termsMatch(list,t){var n=normName(t.name);return String(list||'').split(',').map(function(x){return x.trim();}).filter(Boolean).some(function(term){
+  if(/^\d+([.,]\d+)?\s*€?$/.test(term))return Math.abs(t.amount-parseFloat(term.replace(',','.')))<0.01;
+  var q=normName(term).trim();return q.length>=2&&n.indexOf(q)>-1;});}
 function autoCat(t){
   if(t.type!=='out')return null;
   if(t.id in autoCache)return autoCache[t.id];
   var plan=planFor(t.ym),n=normName(t.name),res=null,lk=learnKey(t.name);
   /* traspaso al ahorro: el importe del ahorro del mes, o «ahorro» en el concepto */
-  var sv=calc(t.ym).save,sid=saveId(t.ym);
-  if(sid&&((sv>0&&Math.abs(t.amount-sv)<0.01)||/(^| )ahorro( |$)/.test(n)))res=sid;
+  /* con destinatario configurado, cualquier transferencia a él es ahorro (aunque subas la cantidad); sin él, se deduce por el importe */
+  var sv=calc(t.ym).save,sid=saveId(t.ym),dest=(state.saveDest||'').trim();
+  if(sid&&((dest&&termsMatch(dest,t))||(!dest&&sv>0&&Math.abs(t.amount-sv)<0.01)||/(^| )ahorro( |$)/.test(n)))res=sid;
   /* después los gastos fijos: así un pago fijo nunca resta también de Ocio u otra parte.
      Una transferencia por el total de los fijos también cuenta como gastos fijos. */
   if(!res){var ft=fixedTotal(plan);if(fixedItemOf(t,plan)||(ft>0&&Math.abs(t.amount-ft)<0.01)){var fs=sliceForKind(plan,'fijos');if(fs)res=fs.id;}}
@@ -953,8 +957,8 @@ function viewFijos(){
     return '<div class="fxrow" data-i="'+i+'"><input class="in" data-f="name" value="'+esc(it.name)+'" maxlength="28" aria-label="Nombre del gasto fijo">'+
      '<span class="inwrap"><input class="in" data-f="amount" type="number" min="0" step="0.01" inputmode="decimal" value="'+it.amount+'" aria-label="Importe mensual"><span>€</span></span>'+
      '<button class="x" data-action="rm-fx" data-i="'+i+'" aria-label="Quitar '+esc(it.name)+'">×</button>'+
-     '<span class="fxm"><input class="in" data-f="match" value="'+esc(it.match||'')+'" maxlength="80" placeholder="En el extracto aparece como… (ej. spotify, oil, 500)" aria-label="Cómo aparece en el extracto"></span></div>';}).join('')+'</div>'+
-    '<div class="note" style="margin-top:10px">En la segunda línea pon cómo aparece cada pago en el extracto, separado por comas. Un número, como 500, busca un pago de ese importe exacto. Si la dejas vacía, se busca por el nombre.</div>'+
+     '<span class="fxm"><input class="in" data-f="match" value="'+esc(it.match||'')+'" maxlength="80" placeholder="Destinatario o texto del extracto (ej. Pedro, spotify, oil)" aria-label="Cómo aparece en el extracto"></span></div>';}).join('')+'</div>'+
+    '<div class="note" style="margin-top:10px">En la segunda línea pon el destinatario o cómo aparece cada pago en el extracto, separado por comas (por ejemplo el nombre de la persona a la que transfieres). Un número, como 500, busca un pago de ese importe exacto. Si la dejas vacía, se busca por el nombre.</div>'+
     '<div class="actions" style="justify-content:space-between;margin-top:14px"><button class="btn ghost" data-action="add-fx">+ Añadir gasto fijo</button><button class="btn primary" id="fxSave" data-action="save-fx" disabled>Guardar cambios</button></div></section>';
   h+=fixedRealCard(state.ym);
   return h;
@@ -1008,7 +1012,7 @@ function saveFile(name,text,mime){
 }
 function stamp(){return todayStr();}
 function exportJSON(){
-  var data={app:'cuentas-claras',version:2,exported:new Date().toISOString(),mode:state.mode,open:state.open,plans:state.plans,goals:state.goals,cats:state.cats,extras:state.extras,saveRules:state.saveRules,accounts:state.accounts,sal:state.sal,learn:state.learn,tx:state.mode==='own'?state.userTx:[]};
+  var data={app:'cuentas-claras',version:2,exported:new Date().toISOString(),mode:state.mode,open:state.open,plans:state.plans,goals:state.goals,cats:state.cats,extras:state.extras,saveRules:state.saveRules,accounts:state.accounts,sal:state.sal,learn:state.learn,saveDest:state.saveDest,tx:state.mode==='own'?state.userTx:[]};
   saveFile('cuentas-claras-copia-'+stamp()+'.json',JSON.stringify(data,null,2),'application/json').then(function(ok){if(ok)toast('Copia lista. Guárdala en tu ordenador o en Drive.');});
 }
 function exportCSV(){
@@ -1026,7 +1030,7 @@ function prepareJSON(text){
 }
 function applyImport(){
   var o=pendingImport;if(!o)return;pendingImport=null;
-  state.plans=o.plans;state.goals=o.goals||[];state.cats=o.cats||{};state.extras=o.extras||{};if(Array.isArray(o.saveRules)&&o.saveRules.length)state.saveRules=o.saveRules;if(Array.isArray(o.accounts))state.accounts=o.accounts;if(o.sal)state.sal=o.sal;state.learn=o.learn||{};state.setup=true;state.plans.forEach(function(p){p.slices.forEach(function(x){if(x.kind==='rest')x.kind='leis';});});state.open=o.open||state.open;
+  state.plans=o.plans;state.goals=o.goals||[];state.cats=o.cats||{};state.extras=o.extras||{};if(Array.isArray(o.saveRules)&&o.saveRules.length)state.saveRules=o.saveRules;if(Array.isArray(o.accounts))state.accounts=o.accounts;if(o.sal)state.sal=o.sal;state.learn=o.learn||{};state.saveDest=o.saveDest||'';state.setup=true;state.plans.forEach(function(p){p.slices.forEach(function(x){if(x.kind==='rest')x.kind='leis';});});state.open=o.open||state.open;
   if(o.mode==='own'&&Array.isArray(o.tx)){state.mode='own';state.userTx=o.tx;TX=state.userTx;var lm=TX.reduce(function(m,t){return t.ym>m?t.ym:m;},'');state.ym=lm||state.ym;}
   else{state.mode='demo';state.userTx=[];TX=buildTx();state.ym='2026-12';}
   fx=null;persist();closeSheet();render();toast('Copia cargada');
@@ -1280,13 +1284,14 @@ function wizRender(focusSel){
      '<div class="segc" role="group" aria-label="Gastos fijos"><button data-action="wiz-hasfx" data-v="1" aria-pressed="'+w.hasFixed+'">Sí, tengo</button><button data-action="wiz-hasfx" data-v="0" aria-pressed="'+!w.hasFixed+'">No tengo</button></div>';
     if(w.hasFixed){
       h+='<div style="display:flex;flex-direction:column;gap:8px">'+w.fixed.map(function(f,i){
-        return '<div class="wfx"><input class="in" data-w="fx-name" data-i="'+i+'" value="'+esc(f.name)+'" maxlength="30" aria-label="Nombre del gasto fijo"><span class="inwrap"><input class="in num" data-w="fx-amount" data-i="'+i+'" type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="'+esc(f.amount)+'" aria-label="Importe al mes"><span>€</span></span><button class="x" data-action="wiz-rmfx" data-i="'+i+'" aria-label="Quitar '+esc(f.name)+'">×</button><input class="in" data-w="fx-match" data-i="'+i+'" style="grid-column:1/3;font-size:13px" value="'+esc(f.match||'')+'" maxlength="80" placeholder="En el extracto aparece como… (ej. spotify, oil, 500)" aria-label="Cómo aparece en el extracto"></div>';}).join('')+'</div>'+
+        return '<div class="wfx"><input class="in" data-w="fx-name" data-i="'+i+'" value="'+esc(f.name)+'" maxlength="30" aria-label="Nombre del gasto fijo"><span class="inwrap"><input class="in num" data-w="fx-amount" data-i="'+i+'" type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="'+esc(f.amount)+'" aria-label="Importe al mes"><span>€</span></span><button class="x" data-action="wiz-rmfx" data-i="'+i+'" aria-label="Quitar '+esc(f.name)+'">×</button><input class="in" data-w="fx-match" data-i="'+i+'" style="grid-column:1/3;font-size:13px" value="'+esc(f.match||'')+'" maxlength="80" placeholder="Destinatario o texto del extracto (ej. Pedro, spotify, oil)" aria-label="Cómo aparece en el extracto"></div>';}).join('')+'</div>'+
        '<button class="btn ghost" data-action="wiz-addfx" style="align-self:flex-start">+ Añadir gasto fijo</button>'+
        '<div class="sum"><span class="sub">Total al mes</span><b class="num" id="wFxT">'+eur(wizFixedTotal())+'</b></div>'+
        '<div class="note">En la segunda línea pon cómo aparece el pago en el extracto (por ejemplo «spotify» u «oil», o el importe exacto, como 500). Así el pago real cuenta una sola vez, como gasto fijo. Los que dejes a 0 € no se guardan. Podrás cambiarlos cuando quieras en la pestaña Fijos.</div>';
     }
   }else if(st===2){
     h+='<div class="sub">¿Cuánto quieres apartar cada mes a tu cuenta de ahorro? Puede ser una cantidad fija o un porcentaje de tus ingresos.</div>'+saveForm()+
+     '<div class="field"><label for="saveDestIn" class="sub">¿A quién haces la transferencia de ahorro? Pon el nombre o la cuenta tal como sale en el extracto. Opcional.</label><span style="width:150px;flex:none"><input id="saveDestIn" class="in" maxlength="80" placeholder="ej. Joel ahorro" value="'+esc(state.saveDest||'')+'"></span></div>'+
      '<label class="chk"><input type="checkbox" id="wEd"'+(w.editable?' checked':'')+'><span><b>Quiero poder cambiar esta cantidad más adelante</b><br><span class="sub">'+(w.editable?'Podrás subirla o bajarla cuando quieras.':'Sin marcar, solo podrás subirla, y la app te pedirá confirmación antes de hacerlo. Así no caes en la tentación de ahorrar menos.')+'</span></span></label>';
   }else{
     var sum=w.parts.reduce(function(a,x){return a+(+x.value||0);},0);
@@ -1416,6 +1421,7 @@ function sheetEdit(){
   var leisSl=plan.slices.find(function(s){return s.kind==='leis';});
   $('#sheet').innerHTML='<div class="sheet-h"><h2>Editar reparto</h2><button class="x" data-action="close-sheet" aria-label="Cerrar">×</button></div>'+
    '<div class="lock"><span class="lt"><span class="dot" style="background:'+plan.slices[0].color+'"></span><span><b>Ahorro: '+ruleText(saveRuleFor(state.ym))+' al mes</b><br><span class="sub">'+(canLower()?'Puedes cambiarlo cuando quieras.':'Puedes subirlo, pero no bajarlo.')+'</span></span></span><button class="btn" data-action="raise-save">'+(canLower()?'Cambiar':'Aumentar')+'</button></div>'+
+   '<div class="field"><label for="saveDestIn" class="sub">Destinatario de tus traspasos de ahorro (como sale en el extracto)</label><span style="width:150px;flex:none"><input id="saveDestIn" class="in" maxlength="80" placeholder="ej. Joel ahorro" value="'+esc(state.saveDest||'')+'"></span></div>'+
    '<div class="field"><label for="extraIn" class="sub">Ahorro extra solo este mes (paga extra, etc.)</label><span class="inwrap" style="width:130px"><input id="extraIn" class="in num" type="number" min="0" step="10" inputmode="decimal" value="'+draft.extra+'"><span>€</span></span></div>'+
    (leisSl?   '<div class="lock"><span class="lt"><span class="dot" style="background:'+(leisSl?leisSl.color:'#4F9DDE')+'"></span><span><b>'+esc(leisSl?leisSl.name:'Ocio y gastos')+': '+eur(leisBase(plan))+' fijos al mes</b><br><span class="sub">Lo que no gastes se acumula para el mes siguiente.</span></span></span></div>'+
    '<div class="field"><label for="leisIn" class="sub">Extra para ocio solo este mes (paga extra, etc.)</label><span class="inwrap" style="width:130px"><input id="leisIn" class="in num" type="number" min="0" step="10" inputmode="decimal" value="'+draft.leisExtra+'"><span>€</span></span></div>':'')+
@@ -1603,6 +1609,7 @@ document.addEventListener('change',function(e){
 });
 document.addEventListener('input',function(e){
   var t=e.target;
+  if(t.id==='saveDestIn'){state.saveDest=t.value;persist();return;}
   if(salKind&&t.dataset.s&&t.dataset.s!=='taxed'){var it=sal()[salKind][+t.dataset.i];
     if(t.dataset.s==='name')it.name=t.value;else if(salKind==='tax')it.value=t.value;else it.amount=t.value;salLive();return;}
   if(t.dataset.r){var R=sal().rep[+t.dataset.i];if(!R)return;
