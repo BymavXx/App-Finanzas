@@ -266,6 +266,8 @@ main{gap:16px}
 .accts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;padding:0}
 .accts>div{padding:14px 16px;min-width:0}
 .accts>div+div{border-left:1px solid var(--line)}
+.accts .acc-foot{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;border-left:0!important;border-top:1px solid var(--line);padding:10px 16px}
+.btn.emerg{background:#C0392B;border-color:#C0392B;color:#fff;font-weight:700}
 .accts .amt{font-size:22px;font-weight:700;margin-top:2px;overflow-wrap:anywhere}
 .label-row{display:flex;align-items:center;justify-content:space-between;min-height:32px}
 .sumline{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
@@ -460,11 +462,13 @@ var TX=buildTx();
 /* saldos al empezar septiembre de 2026; cada mes entra el ingreso, salen los gastos y se transfiere el ahorro */
 var DEMO_OPEN={ahorro:4347.5,gasto:942.2};
 function balances(ym){
-  var a=state.open.ahorro,g=state.open.gasto;
+  var a=state.open.ahorro,g=state.open.gasto,it=0;
   monthsUpTo(ym).forEach(function(m){
+    var r=rateFor(shiftYm(m,-1));it=r>0&&a>0?a*r/1200:0;a+=it;
+    var em=emergOf(m);a-=em;g+=em;
     var c=calc(m),exp=expOf(m),sr=TX.filter(function(t){return t.ym===m&&isSaveTx(t);}).reduce(function(s,t){return s+t.amount;},0),sv=sr>0?sr:c.save;
     a+=sv;g+=c.inc-exp-sv;});
-  return {ahorro:a,gasto:g};
+  return {ahorro:a,gasto:g,interest:it};
 }
 function defaultPlans(){return [{from:'2026-09',extra:0,
   fixedItems:FIXED.map(function(r,i){return {id:'f'+i,name:r[1],amount:r[2]};}),
@@ -476,15 +480,15 @@ function defaultPlans(){return [{from:'2026-09',extra:0,
    {id:'ocio',name:'Ocio y gastos',color:'#4F9DDE',kind:'leis'}]}];}
 function defaultGoals(){return [{id:'g1',name:'Viaje a China',cat:'viajes',target:1500,date:'2027-09'}];}
 
-var state={saveDest:'',learn:{},sal:null,setup:false,accounts:[],saveRules:null,extras:{},sel:null,ym:'2026-12',tab:'resumen',view:'mes',mov:'out',filter:'all',plans:defaultPlans(),goals:defaultGoals(),cats:{},mode:'demo',userTx:[],open:{ahorro:DEMO_OPEN.ahorro,gasto:DEMO_OPEN.gasto}};
+var state={emerg:'',saveRates:[],saveDest:'',learn:{},sal:null,setup:false,accounts:[],saveRules:null,extras:{},sel:null,ym:'2026-12',tab:'resumen',view:'mes',mov:'out',filter:'all',plans:defaultPlans(),goals:defaultGoals(),cats:{},mode:'demo',userTx:[],open:{ahorro:DEMO_OPEN.ahorro,gasto:DEMO_OPEN.gasto}};
 try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&saved.plans&&saved.plans[0]&&saved.plans[0].fixedItems){state.plans=saved.plans;state.goals=saved.goals||[];state.cats=saved.cats||{};state.extras=saved.extras||{};
   if(Array.isArray(saved.saveRules)&&saved.saveRules.length)state.saveRules=saved.saveRules;
-  if(saved.sal)state.sal=saved.sal;if(saved.learn)state.learn=saved.learn;if(saved.saveDest)state.saveDest=saved.saveDest;state.setup=!!saved.setup;state.accounts=saved.accounts||[];
+  if(saved.sal)state.sal=saved.sal;if(saved.learn)state.learn=saved.learn;if(saved.saveDest)state.saveDest=saved.saveDest;if(saved.emerg)state.emerg=saved.emerg;if(Array.isArray(saved.saveRates))state.saveRates=saved.saveRates;state.setup=!!saved.setup;state.accounts=saved.accounts||[];
   if(saved.open)state.open=saved.open;
   if(saved.mode==='own'&&Array.isArray(saved.userTx)){state.mode='own';state.userTx=saved.userTx;TX=state.userTx;var lm=TX.reduce(function(m,t){return t.ym>m?t.ym:m;},'');if(lm)state.ym=lm;}}}catch(e){}
 var DEFCOL={ahorro:'#2E7D6B',fijos:'#6F84B0',viajes:'#F2A541',imprevistos:'#E4572E',ocio:'#4F9DDE'};
 state.plans.forEach(function(p){p.slices.forEach(function(x){if(DEFCOL[x.id])x.color=DEFCOL[x.id];if(x.kind==='rest')x.kind='leis';});});
-function persist(){autoCache={};try{localStorage.setItem(KEY,JSON.stringify({plans:state.plans,goals:state.goals,cats:state.cats,mode:state.mode,userTx:state.userTx,open:state.open,extras:state.extras,saveRules:state.saveRules,setup:state.setup,accounts:state.accounts,sal:state.sal,learn:state.learn,saveDest:state.saveDest}));}catch(e){}}
+function persist(){autoCache={};try{localStorage.setItem(KEY,JSON.stringify({plans:state.plans,goals:state.goals,cats:state.cats,mode:state.mode,userTx:state.userTx,open:state.open,extras:state.extras,saveRules:state.saveRules,setup:state.setup,accounts:state.accounts,sal:state.sal,learn:state.learn,saveDest:state.saveDest,emerg:state.emerg,saveRates:state.saveRates}));}catch(e){}}
 /* privacidad: false = oculto (por defecto) */
 var UIKEY='cuentas-claras-ui-v1',MASK='••••\u00a0€';
 var ui={card:false,group:false,fx:false,leis:false,rep:false};
@@ -512,7 +516,15 @@ function plural(n,s,p){return n+' '+(n===1?s:p);}
 
 /* ---------- lógica del reparto ---------- */
 function planFor(ym){var best=state.plans[0];state.plans.forEach(function(p){if(p.from<=ym&&p.from>=best.from)best=p;});return best;}
-function incomeOf(ym){return TX.filter(function(t){return t.ym===ym&&t.type==='in';}).reduce(function(s,t){return s+t.amount;},0);}
+/* dinero de emergencia: ingreso que viene de tu cuenta de ahorro. Resta del ahorro y no cuenta como ingreso del mes */
+function isEmergTx(t){var e=(state.emerg||'').trim();return t.type==='in'&&!!e&&termsMatch(e,t);}
+function emergOf(ym){return TX.filter(function(t){return t.ym===ym&&isEmergTx(t);}).reduce(function(s,t){return s+t.amount;},0);}
+/* rentabilidad de la cuenta de ahorro: % anual; cada mes se suma la doceava parte sobre el saldo del mes anterior */
+function thisYm(){return todayStr().slice(0,7);}
+function rateFor(ym){var r=0,f='';(state.saveRates||[]).forEach(function(x){if(x.from<=ym&&x.from>=f){f=x.from;r=+x.rate||0;}});return r;}
+function curRate(){return rateFor('9999-99');}
+function setRate(v){var f=thisYm();state.saveRates=(state.saveRates||[]).filter(function(x){return x.from!==f;});state.saveRates.push({from:f,rate:v});state.saveRates.sort(function(a,b){return a.from<b.from?-1:1;});}
+function incomeOf(ym){return TX.filter(function(t){return t.ym===ym&&t.type==='in'&&!isEmergTx(t);}).reduce(function(s,t){return s+t.amount;},0);}
 function fixedTotal(plan){return plan.fixedItems.reduce(function(s,i){return s+(+i.amount||0);},0);}
 /* Del ingreso se restan los fijos. Ahorro = 700 € fijos + extra. "Ocio y gastos" = 200 € fijos al mes + extra (lo que no se gasta se acumula). Con lo que queda ("dinero libre") se reparte por %; lo que no reparten los % queda sin asignar. */
 function calc(ym){
@@ -849,8 +861,8 @@ function viewResumen(){
   var bal=balances(ym),blocks={},exp=expOf(ym);
   var pieItems=c.items.concat(c.unassigned>0.005?[{id:'sobra',name:'Sin asignar',color:'#8A94A3',kind:'extra',amount:c.unassigned}]:[]);
   blocks.hero=leisureCard(c,ym);
-  blocks.accts='<section class="card accts"><div><div class="label-row"><span class="label">Ahorro</span>'+eyeBtn('card','el saldo de ahorro')+'</div><div class="amt num">'+(ui.card?eur(bal.ahorro):MASK)+'</div></div>'+
-     '<div><div class="label-row"><span class="label">En cuenta</span></div><div class="amt num"'+(bal.gasto<0?' style="color:var(--warn)"':'')+'>'+eur(bal.gasto)+'</div></div></section>';
+  blocks.accts='<section class="card accts"><div><div class="label-row"><span class="label">Ahorro</span>'+eyeBtn('card','el saldo de ahorro')+'</div><div class="amt num">'+(ui.card?eur(bal.ahorro):MASK)+'</div>'+(ui.card&&bal.interest>0.005?'<div class="sub" style="color:var(--good)">+'+eur(bal.interest)+' de rentabilidad</div>':'')+'</div>'+
+     '<div><div class="label-row"><span class="label">En cuenta</span></div><div class="amt num"'+(bal.gasto<0?' style="color:var(--warn)"':'')+'>'+eur(bal.gasto)+'</div></div><div class="acc-foot"><button class="btn emerg" data-action="open-emerg">Emergencia</button><span class="sub">'+(curRate()?pc(curRate())+' % anual de rentabilidad':'Saca dinero del ahorro')+'</span></div></section>';
   if(!pieItems.some(function(i){return i.id===state.sel&&i.amount>0;}))state.sel=null;
   var ch='<section class="card"><div class="head-row"><h2>Reparto del mes</h2><button class="linkbtn strong" data-action="edit-plan">Editar</button></div>'+pieSVG(pieItems,denom,inc,state.sel,exp);
   if(inc>0){
@@ -900,12 +912,12 @@ function viewGastos(){
 function viewIngresos(){
   var ym=state.ym,yr=ym.slice(0,4);
   var list=TX.filter(function(t){return t.ym===ym&&t.type==='in';}).sort(function(a,b){return b.day-a.day;});
-  var tm=list.reduce(function(s,t){return s+t.amount;},0);
-  var ty=TX.filter(function(t){return t.type==='in'&&t.ym.slice(0,4)===yr;}).reduce(function(s,t){return s+t.amount;},0);
+  var tm=incomeOf(ym);
+  var ty=TX.filter(function(t){return t.type==='in'&&!isEmergTx(t)&&t.ym.slice(0,4)===yr;}).reduce(function(s,t){return s+t.amount;},0);
   var h='<div class="sumline"><b class="num">'+eur(tm)+'</b><span class="sub">ingresado en '+ymLabel(ym)+' · '+eur(ty)+' en '+yr+'</span></div>';
   if(!list.length){return h+'<div class="card empty">No hay ingresos en '+ymLabel(ym)+'.</div>';}
   return h+'<section class="card"><ul class="txs">'+list.map(function(t){
-    return '<li class="tx"><div><div class="tx-name">'+esc(t.name)+'</div><div class="sub">'+t.day+' '+MES3[+ym.slice(5)-1]+'</div></div><div class="tx-amt in num">'+eur(t.amount,true)+'</div></li>';}).join('')+'</ul></section>';
+    return '<li class="tx"><div><div class="tx-name">'+esc(t.name)+'</div><div class="sub">'+t.day+' '+MES3[+ym.slice(5)-1]+(isEmergTx(t)?' · <b style="color:#E2584A">Emergencia</b>: sale de tu ahorro, no cuenta como ingreso':'')+'</div></div><div class="tx-amt in num">'+eur(t.amount,true)+'</div></li>';}).join('')+'</ul></section>';
 }
 function tripTx(g,ym){
   var l=TX.filter(function(t){var x=goalOf(t);return x&&x.id===g.id&&t.ym<=ym;}).sort(function(a,b){return dateOf(b)<dateOf(a)?-1:1;});
@@ -1012,7 +1024,7 @@ function saveFile(name,text,mime){
 }
 function stamp(){return todayStr();}
 function exportJSON(){
-  var data={app:'cuentas-claras',version:2,exported:new Date().toISOString(),mode:state.mode,open:state.open,plans:state.plans,goals:state.goals,cats:state.cats,extras:state.extras,saveRules:state.saveRules,accounts:state.accounts,sal:state.sal,learn:state.learn,saveDest:state.saveDest,tx:state.mode==='own'?state.userTx:[]};
+  var data={app:'cuentas-claras',version:2,exported:new Date().toISOString(),mode:state.mode,open:state.open,plans:state.plans,goals:state.goals,cats:state.cats,extras:state.extras,saveRules:state.saveRules,accounts:state.accounts,sal:state.sal,learn:state.learn,saveDest:state.saveDest,emerg:state.emerg,saveRates:state.saveRates,tx:state.mode==='own'?state.userTx:[]};
   saveFile('cuentas-claras-copia-'+stamp()+'.json',JSON.stringify(data,null,2),'application/json').then(function(ok){if(ok)toast('Copia lista. Guárdala en tu ordenador o en Drive.');});
 }
 function exportCSV(){
@@ -1030,7 +1042,7 @@ function prepareJSON(text){
 }
 function applyImport(){
   var o=pendingImport;if(!o)return;pendingImport=null;
-  state.plans=o.plans;state.goals=o.goals||[];state.cats=o.cats||{};state.extras=o.extras||{};if(Array.isArray(o.saveRules)&&o.saveRules.length)state.saveRules=o.saveRules;if(Array.isArray(o.accounts))state.accounts=o.accounts;if(o.sal)state.sal=o.sal;state.learn=o.learn||{};state.saveDest=o.saveDest||'';state.setup=true;state.plans.forEach(function(p){p.slices.forEach(function(x){if(x.kind==='rest')x.kind='leis';});});state.open=o.open||state.open;
+  state.plans=o.plans;state.goals=o.goals||[];state.cats=o.cats||{};state.extras=o.extras||{};if(Array.isArray(o.saveRules)&&o.saveRules.length)state.saveRules=o.saveRules;if(Array.isArray(o.accounts))state.accounts=o.accounts;if(o.sal)state.sal=o.sal;state.learn=o.learn||{};state.saveDest=o.saveDest||'';state.emerg=o.emerg||'';state.saveRates=Array.isArray(o.saveRates)?o.saveRates:[];state.setup=true;state.plans.forEach(function(p){p.slices.forEach(function(x){if(x.kind==='rest')x.kind='leis';});});state.open=o.open||state.open;
   if(o.mode==='own'&&Array.isArray(o.tx)){state.mode='own';state.userTx=o.tx;TX=state.userTx;var lm=TX.reduce(function(m,t){return t.ym>m?t.ym:m;},'');state.ym=lm||state.ym;}
   else{state.mode='demo';state.userTx=[];TX=buildTx();state.ym='2026-12';}
   fx=null;persist();closeSheet();render();toast('Copia cargada');
@@ -1292,6 +1304,7 @@ function wizRender(focusSel){
   }else if(st===2){
     h+='<div class="sub">¿Cuánto quieres apartar cada mes a tu cuenta de ahorro? Puede ser una cantidad fija o un porcentaje de tus ingresos.</div>'+saveForm()+
      '<div class="field"><label for="saveDestIn" class="sub">¿A quién haces la transferencia de ahorro? Pon el nombre o la cuenta tal como sale en el extracto. Opcional.</label><span style="width:150px;flex:none"><input id="saveDestIn" class="in" maxlength="80" placeholder="Ej: Destinatario/Concepto" value="'+esc(state.saveDest||'')+'"></span></div>'+
+     '<div class="field"><label for="wRate" class="sub">Rentabilidad anual de tu cuenta de ahorro (%). Pon 0 si no te da intereses.</label><span class="inwrap" style="width:110px;flex:none"><input id="wRate" class="in num" type="number" min="0" step="0.01" inputmode="decimal" value="'+esc(w.rate==null?'':w.rate)+'"><span>%</span></span></div>'+
      '<label class="chk"><input type="checkbox" id="wEd"'+(w.editable?' checked':'')+'><span><b>Quiero poder cambiar esta cantidad más adelante</b><br><span class="sub">'+(w.editable?'Podrás subirla o bajarla cuando quieras.':'Sin marcar, solo podrás subirla, y la app te pedirá confirmación antes de hacerlo. Así no caes en la tentación de ahorrar menos.')+'</span></span></label>';
   }else{
     var sum=w.parts.reduce(function(a,x){return a+(+x.value||0);},0);
@@ -1320,6 +1333,8 @@ function wizMissing(){
       if(a.kind==='gasto'&&!a.tx)return 'Sube el extracto (CSV o PDF) de «'+a.name.trim()+'». Es obligatorio en las cuentas de día a día.';
       if(isNaN(parseFloat(a.saldo))&&a.bal==null)return 'Falta el saldo actual de «'+a.name.trim()+'». Escríbelo o sube un extracto que lo incluya.';}
     if(!w.accounts.some(function(a){return a.kind==='gasto';}))return 'Necesitas al menos una cuenta de día a día, que es de donde salen tus ingresos y gastos.';
+  }else if(w.step===2){
+    var rv=parseFloat(w.rate);if(w.rate==null||w.rate===''||isNaN(rv)||rv<0)return 'Pon la rentabilidad anual de tu cuenta de ahorro (0 si no tiene).';
   }else if(w.step===1&&w.hasFixed){
     if(!w.fixed.length)return 'Añade al menos un gasto fijo, o marca «No tengo».';
     for(var j=0;j<w.fixed.length;j++){var f=w.fixed[j];
@@ -1357,6 +1372,7 @@ function wizFinish(){
   if(w.leis.on)slices.push({id:'ocio',name:(w.leis.name||'').trim()||'Ocio y gastos',color:DEFCOL.ocio,kind:'leis',base:Math.max(0,+w.leis.value||0)});
   state.plans=[{from:'0000-00',extra:0,fixedItems:fixedItems,slices:slices}];
   state.saveRules=[{from:'0000-00',mode:saveDraft.mode,value:+saveDraft.value,editable:w.editable}];
+  state.saveRates=[];setRate(Math.max(0,parseFloat(w.rate)||0));
   state.accounts=w.accounts.map(function(a){return {id:a.id,name:(a.name||'').trim()||'Cuenta',kind:a.kind};});
   state.extras={};state.cats={};fx=null;
   var txs=[],n=0;
@@ -1383,6 +1399,20 @@ function wizCsv(i,file){
 a.tx=rows;a.bal=rows.lastBal!=null?rows.lastBal:null;a.file=file.name;wizRender();
   });
 }
+function emergList(){var em=TX.filter(isEmergTx).sort(function(a,b){return dateOf(a)<dateOf(b)?1:-1;}),tot=em.reduce(function(s,t){return s+t.amount;},0);
+  return em.length?'<div class="label">Sacado del ahorro: '+eur(tot)+'</div><ul class="txs">'+em.map(function(t){return '<li class="tx"><div class="tx-name">'+esc(t.name)+'<div class="sub">'+fd(dateOf(t))+'</div></div><div class="tx-amt num">'+eur(t.amount)+'</div></li>';}).join('')+'</ul>':'<div class="note">'+((state.emerg||'').trim()?'Ningún ingreso de tus extractos coincide con este texto todavía.':'Pon el texto para que la app reconozca la transferencia.')+'</div>';}
+function openEmerg(){
+  openSheet('<div class="sheet-h"><h2>Emergencia</h2><button class="x" data-action="close-sheet" aria-label="Cerrar">×</button></div>'+
+   '<div class="sub">Si necesitas sacar dinero de tu cuenta de ahorro, haz la transferencia desde tu banco a tu cuenta del día a día. Al importar el extracto, la app la reconoce con este texto, la resta de Ahorro y no la cuenta como ingreso del mes.</div>'+
+   '<div class="field"><label for="emergIn" class="sub">Detalle/concepto o titular con el que llega</label><span style="width:160px;flex:none"><input id="emergIn" class="in" maxlength="80" placeholder="Ej: Destinatario/Concepto" value="'+esc(state.emerg||'')+'"></span></div>'+
+   '<div id="emergList">'+emergList()+'</div>'+
+   '<div class="label">Rentabilidad de la cuenta de ahorro</div>'+
+   '<div class="field"><label for="rateIn" class="sub">% anual. Cada mes se suma la doceava parte sobre lo que tienes ahorrado.</label><span class="inwrap" style="width:110px;flex:none"><input id="rateIn" class="in num" type="number" min="0" step="0.01" inputmode="decimal" value="'+curRate()+'"><span>%</span></span></div>'+
+   '<div class="sub" id="rateEx"></div>'+
+   '<div class="actions"><button class="btn primary" data-action="close-sheet">Listo</button></div>');
+  rateExample();
+}
+function rateExample(){var e=$('#rateEx');if(!e)return;var r=curRate(),b=balances(state.ym).ahorro;e.textContent=r>0?'Con '+eur(b)+' ahorrados, el mes que viene se suman '+eur(b*r/1200)+'. Un cambio vale desde el mes siguiente.':'Sin rentabilidad.';}
 function openRaise(){
   var cur=lastRule();
   var ed=canLower();draft=null;saveDraft={mode:cur.mode,value:ed?cur.value:(cur.mode==='pct'?cur.value+5:cur.value+50),raise:true};
@@ -1547,6 +1577,7 @@ document.addEventListener('click',function(e){
     persist();closeSheet();render();if(n0)toast('Aprendido: '+plural(n0,'gasto parecido también','gastos parecidos también')+' en esta categoría');}
   else if(a==='close-sheet'){closeSheet();}
   else if(a==='raise-save'){openRaise();}
+  else if(a==='open-emerg'){openEmerg();}
   else if(a==='save-mode'){if(saveDraft&&saveDraft.mode!==el.dataset.v){var lr=lastRule();saveDraft.mode=el.dataset.v;saveDraft.value=saveDraft.raise&&lr.mode===saveDraft.mode?(lr.mode==='pct'?lr.value+5:lr.value+50):SAVE_DEF[saveDraft.mode];
     $('#saveForm').outerHTML=saveForm();saveCheck();$('#sheet').querySelector('[data-action="save-mode"][data-v="'+saveDraft.mode+'"]').focus();}}
   else if(a==='wiz-next'){wizNext();}
@@ -1610,6 +1641,9 @@ document.addEventListener('change',function(e){
 document.addEventListener('input',function(e){
   var t=e.target;
   if(t.id==='saveDestIn'){state.saveDest=t.value;persist();return;}
+  if(t.id==='emergIn'){state.emerg=t.value;persist();render();var el=$('#emergList');if(el)el.innerHTML=emergList();rateExample();return;}
+  if(t.id==='rateIn'){var rv=parseFloat(t.value);setRate(isNaN(rv)||rv<0?0:rv);persist();render();rateExample();return;}
+  if(t.id==='wRate'){if(wiz){wiz.rate=t.value;wizGate();}return;}
   if(salKind&&t.dataset.s&&t.dataset.s!=='taxed'){var it=sal()[salKind][+t.dataset.i];
     if(t.dataset.s==='name')it.name=t.value;else if(salKind==='tax')it.value=t.value;else it.amount=t.value;salLive();return;}
   if(t.dataset.r){var R=sal().rep[+t.dataset.i];if(!R)return;
