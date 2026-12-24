@@ -462,7 +462,7 @@ var DEMO_OPEN={ahorro:4347.5,gasto:942.2};
 function balances(ym){
   var a=state.open.ahorro,g=state.open.gasto;
   monthsUpTo(ym).forEach(function(m){
-    var c=calc(m),exp=TX.filter(function(t){return t.ym===m&&t.type==='out';}).reduce(function(s,t){return s+t.amount;},0);
+    var c=calc(m),exp=expOf(m);
     a+=c.save;g+=c.inc-exp-c.save;});
   return {ahorro:a,gasto:g};
 }
@@ -583,8 +583,12 @@ function autoCat(t){
   if(t.type!=='out')return null;
   if(t.id in autoCache)return autoCache[t.id];
   var plan=planFor(t.ym),n=normName(t.name),res=null,lk=learnKey(t.name);
-  /* primero los gastos fijos: así un pago fijo nunca resta también de Ocio u otra parte */
-  if(fixedItemOf(t,plan)){var fs=sliceForKind(plan,'fijos');if(fs)res=fs.id;}
+  /* traspaso al ahorro: el importe del ahorro del mes, o «ahorro» en el concepto */
+  var sv=calc(t.ym).save,sid=saveId(t.ym);
+  if(sid&&((sv>0&&Math.abs(t.amount-sv)<0.01)||/(^| )ahorro( |$)/.test(n)))res=sid;
+  /* después los gastos fijos: así un pago fijo nunca resta también de Ocio u otra parte.
+     Una transferencia por el total de los fijos también cuenta como gastos fijos. */
+  if(!res){var ft=fixedTotal(plan);if(fixedItemOf(t,plan)||(ft>0&&Math.abs(t.amount-ft)<0.01)){var fs=sliceForKind(plan,'fijos');if(fs)res=fs.id;}}
   if(!res&&lk&&state.learn&&state.learn[lk]&&plan.slices.some(function(x){return x.id===state.learn[lk];}))res=state.learn[lk];
   if(!res)['fijos','viajes','imprevistos','ocio'].some(function(k){
     if(!new RegExp('(^|[^a-z])('+AUTO_KW[k].split('|').map(function(w){return w.replace(/[.*+?^${}()[\]\\]/g,'\\$&').replace(/ $/,'(?![a-z])');}).join('|')+')').test(n.trim()))return false;
@@ -592,8 +596,11 @@ function autoCat(t){
   autoCache[t.id]=res;return res;
 }
 function isAuto(t){return !Object.prototype.hasOwnProperty.call(state.cats,t.id)&&!goalOf(t)&&!t.cat&&!!autoCat(t);}
-function expOf(ym){return TX.filter(function(t){return t.ym===ym&&t.type==='out';}).reduce(function(s,t){return s+t.amount;},0);}
-function spentFor(id,ym){return TX.filter(function(t){return t.ym===ym&&t.type==='out'&&catOf(t)===id;}).reduce(function(s,t){return s+t.amount;},0);}
+/* traspaso a la cuenta de ahorro: ya se cuenta como ahorro del mes, no como gasto */
+function saveId(ym){var s=planFor(ym).slices.find(function(x){return x.kind==='save';});return s?s.id:null;}
+function isSaveTx(t){return t.type==='out'&&catOf(t)===saveId(t.ym);}
+function expOf(ym){return TX.filter(function(t){return t.ym===ym&&t.type==='out'&&!isSaveTx(t);}).reduce(function(s,t){return s+t.amount;},0);}
+function spentFor(id,ym){if(id===saveId(ym))return 0;return TX.filter(function(t){return t.ym===ym&&t.type==='out'&&catOf(t)===id;}).reduce(function(s,t){return s+t.amount;},0);}
 function firstMonth(){return TX.reduce(function(m,t){return t.ym<m?t.ym:m;},TX.length?'9999-99':'2026-09');}
 function monthsUpTo(ym){var out=[],m=firstMonth();while(m<=ym){out.push(m);m=shiftYm(m,1);}return out;}
 function sliceById(ym,id){return planFor(ym).slices.find(function(s){return s.id===id;});}
@@ -866,7 +873,7 @@ function viewMovs(){return movSeg()+(state.mov==='in'?viewIngresos():viewGastos(
 function viewGastos(){
   var ym=state.ym,plan=planFor(ym);
   var list=TX.filter(function(t){return t.ym===ym&&t.type==='out';});
-  var total=list.reduce(function(s,t){return s+t.amount;},0);
+  var total=expOf(ym);
   var unc=list.filter(function(t){return !catOf(t);}).length;
   var f=state.filter;
   var shown=list.filter(function(t){var c=catOf(t);return f==='all'||(f==='none'?!c:c===f);}).sort(function(a,b){return b.day-a.day;});
@@ -954,7 +961,11 @@ function viewFijos(){
 }
 function fixedRealCard(ym){
   var plan=planFor(ym),fr=fixedReal(ym),theo=fixedTotal(plan),real=0,rows='';
+  var lump=theo>0&&fr.other.find(function(t){return Math.abs(t.amount-theo)<0.01;});
+  if(lump){fr.other=fr.other.filter(function(t){return t!==lump;});real+=lump.amount;
+    rows+='<li><div class="r1"><b>Transferencia para gastos fijos</b><span class="num">'+eur(lump.amount)+'</span></div><div class="r1"><span class="tx-list">'+esc(lump.name)+' ('+lump.day+' '+MES3[+ym.slice(5)-1]+'). Cubre todos tus gastos fijos del mes.</span><span class="pill ok">Cubierto</span></div></li>';}
   plan.fixedItems.forEach(function(f){var list=fr.by[f.id]||[],r=list.reduce(function(a,t){return a+t.amount;},0),tA=+f.amount||0;real+=r;
+    if(lump&&!list.length){rows+='<li><div class="r1"><b>'+esc(f.name)+'</b><span class="num">'+eur(tA)+'</span></div><div class="r1"><span class="tx-list">Incluido en la transferencia</span><span class="pill ok">Cubierto</span></div></li>';return;}
     var pill=!list.length?'<span class="pill mute">Pendiente</span>':r>tA+0.005?'<span class="pill bad">'+eur(r-tA)+' más</span>':r<tA-0.005?'<span class="pill mute">Faltan '+eur(tA-r)+'</span>':'<span class="pill ok">Pagado</span>';
     rows+='<li><div class="r1"><b>'+esc(f.name)+'</b><span class="num">'+eur(r)+' / '+eur(tA)+'</span></div><div class="r1"><span class="tx-list">'+(list.length?list.map(function(t){return esc(t.name)+' ('+t.day+' '+MES3[+ym.slice(5)-1]+')';}).join(', '):'Aún no ha llegado en el extracto')+'</span>'+pill+'</div>'+
       '<div class="bar" aria-hidden="true"><i style="width:'+Math.min(100,tA?r/tA*100:0)+'%;background:'+(r>tA+0.005?'var(--warn)':'var(--accent)')+'"></i></div></li>';});
