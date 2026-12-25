@@ -257,6 +257,7 @@ nav.tabs svg{width:20px;height:20px}
 .minis{display:inline-grid;grid-template-columns:1fr 1fr;background:var(--surface-2);border-radius:8px;padding:2px}
 .minis button{border:0;background:none;border-radius:6px;padding:3px 8px;font-weight:600;color:var(--ink-2)}
 .minis button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.minis.m3{grid-template-columns:repeat(3,auto)}
 .field{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .field .in{width:120px;text-align:right}
 .field.col{flex-direction:column;align-items:stretch;gap:6px}
@@ -704,18 +705,25 @@ function pickSlice(id){state.sel=(state.sel===id?null:id);render();}
 
 /* ---------- calculadora de sueldo (pestaña Cuentas) ---------- */
 function defaultSal(){return {
-  inc:[{name:'Salario fijo',amount:'',taxed:true},{name:'Horas extra',amount:'',taxed:true},{name:'Dietas',amount:'',taxed:false}],
+  inc:[{name:'Salario fijo',amount:'',taxed:true},{name:'Horas extra',amount:'',taxed:true},{name:'Paga extra',amount:'',tx:'irpf'},{name:'Dietas',amount:'',taxed:false}],
   gas:[],
   /* cotizaciones del trabajador en 2026 (contrato indefinido); IRPF lo pone cada persona */
   tax:[{name:'IRPF',mode:'pct',value:15},{name:'Contingencias comunes',mode:'pct',value:4.7},{name:'Desempleo',mode:'pct',value:1.55},{name:'Formación profesional',mode:'pct',value:0.1},{name:'MEI',mode:'pct',value:0.15}],
   rep:[{name:'Ahorro',pct:50}]};}
-function sal(){if(!state.sal)state.sal=defaultSal();return state.sal;}
+function sal(){if(!state.sal)state.sal=defaultSal();var S=state.sal;
+  if(!S.pxDone){S.pxDone=1;if(!S.inc.some(function(i){return /paga extra/i.test(i.name||'');}))S.inc.splice(Math.min(2,S.inc.length),0,{name:'Paga extra',amount:'',tx:'irpf'});}
+  return S;}
+/* cómo tributa un ingreso: all = todos los impuestos, irpf = solo IRPF (paga extra), none = sin impuestos */
+function txMode(i){return i.tx||(i.taxed===false?'none':'all');}
+function isIrpf(t){return /irpf/i.test(t.name||'');}
 function salCalc(){
   var S=sal(),num=function(x){var v=parseFloat(x);return isNaN(v)?0:v;};
-  var gross=S.inc.reduce(function(a,i){return a+num(i.amount);},0),base=S.inc.reduce(function(a,i){return a+(i.taxed?num(i.amount):0);},0);
-  var tax=S.tax.reduce(function(a,t){return a+(t.mode==='pct'?base*num(t.value)/100:num(t.value));},0);
+  var gross=S.inc.reduce(function(a,i){return a+num(i.amount);},0),baseAll=S.inc.reduce(function(a,i){return a+(txMode(i)==='all'?num(i.amount):0);},0);
+  var baseIrpf=baseAll+S.inc.reduce(function(a,i){return a+(txMode(i)==='irpf'?num(i.amount):0);},0),base=baseIrpf;
+  var each=S.tax.map(function(t){return t.mode==='pct'?(isIrpf(t)?baseIrpf:baseAll)*num(t.value)/100:num(t.value);});
+  var tax=each.reduce(function(a,v){return a+v;},0);
   var gas=S.gas.reduce(function(a,g){return a+num(g.amount);},0);
-  return {gross:gross,base:base,tax:tax,gas:gas,net:gross-tax-gas};
+  return {gross:gross,base:base,baseAll:baseAll,each:each,tax:tax,gas:gas,net:gross-tax-gas};
 }
 function repUsed(except){return sal().rep.reduce(function(a,r,i){return a+(i===except?0:(+r.pct||0));},0);}
 function viewCuentas(){
@@ -773,27 +781,27 @@ function repRefresh(){
   var ab=document.querySelector('[data-action="rep-add"]');if(ab)ab.disabled=used>=99.999;
 }
 var salKind=null;
-var SAL_T={inc:['Ingresos','Lo que cobras en bruto: salario, horas extra, dietas, pagas…','Nuevo ingreso'],gas:['Gastos','Lo que te descuentan de la nómina aparte de impuestos (cuota sindical, seguro médico, anticipos…).','Nuevo gasto'],tax:['Impuestos','Se calculan sobre el bruto que tributa. Pon el IRPF que tienes con tu empresa. Puedes añadir más en % o en €.','Nuevo impuesto']};
+var SAL_T={inc:['Ingresos','Lo que cobras en bruto: salario, horas extra, dietas, pagas… En cada uno eliges qué impuestos le quitan: «Solo IRPF» es para la paga extra.','Nuevo ingreso'],gas:['Gastos','Lo que te descuentan de la nómina aparte de impuestos (cuota sindical, seguro médico, anticipos…).','Nuevo gasto'],tax:['Impuestos','Se calculan sobre el bruto que tributa. Pon el IRPF que tienes con tu empresa. Puedes añadir más en % o en €.','Nuevo impuesto']};
 function sheetSal(focusLast){
   var k=salKind,S=sal(),list=S[k],c=salCalc();
   var rows=list.map(function(it,i){
     var unit=k==='tax'&&it.mode==='pct'?'%':'€',val=k==='tax'?it.value:it.amount;
     return '<div class="sali"><input class="in" data-s="name" data-i="'+i+'" value="'+esc(it.name)+'" maxlength="30" aria-label="Concepto"><span class="inwrap"><input class="in num" data-s="val" data-i="'+i+'" type="number" min="0" step="'+(unit==='%'?'0.01':'1')+'" inputmode="decimal" placeholder="0" value="'+esc(val)+'" aria-label="Valor"><span>'+unit+'</span></span><button class="x" data-action="sal-rm" data-i="'+i+'" aria-label="Quitar '+esc(it.name)+'">×</button>'+
-     (k==='inc'?'<label class="tog"><input type="checkbox" data-s="taxed" data-i="'+i+'"'+(it.taxed?' checked':'')+'>Paga impuestos</label>':'')+
-     (k==='tax'?'<span class="tog"><span class="minis" role="group" aria-label="Tipo"><button data-action="sal-mode" data-i="'+i+'" data-v="pct" aria-pressed="'+(it.mode==='pct')+'">%</button><button data-action="sal-mode" data-i="'+i+'" data-v="eur" aria-pressed="'+(it.mode!=='pct')+'">€</button></span>'+(it.mode==='pct'?'<span class="num" data-s="out" data-i="'+i+'">'+eur(c.base*(+it.value||0)/100)+'</span>':'')+'</span>':'')+'</div>';}).join('');
+     (k==='inc'?'<span class="tog"><span class="sub">Impuestos</span><span class="minis m3" role="group" aria-label="Impuestos que paga"><button data-action="sal-tx" data-i="'+i+'" data-v="all" aria-pressed="'+(txMode(it)==='all')+'">Todos</button><button data-action="sal-tx" data-i="'+i+'" data-v="irpf" aria-pressed="'+(txMode(it)==='irpf')+'">Solo IRPF</button><button data-action="sal-tx" data-i="'+i+'" data-v="none" aria-pressed="'+(txMode(it)==='none')+'">Ninguno</button></span></span>':'')+
+     (k==='tax'?'<span class="tog"><span class="minis" role="group" aria-label="Tipo"><button data-action="sal-mode" data-i="'+i+'" data-v="pct" aria-pressed="'+(it.mode==='pct')+'">%</button><button data-action="sal-mode" data-i="'+i+'" data-v="eur" aria-pressed="'+(it.mode!=='pct')+'">€</button></span>'+(it.mode==='pct'?'<span class="num" data-s="out" data-i="'+i+'">'+eur(c.each[i])+(isIrpf(it)&&c.base>c.baseAll+0.005?' · incluye paga extra':'')+'</span>':'')+'</span>':'')+'</div>';}).join('');
   var tot=k==='inc'?c.gross:k==='gas'?c.gas:c.tax;
   $('#sheet').innerHTML='<div class="sheet-h"><h2>'+SAL_T[k][0]+'</h2><button class="x" data-action="close-sheet" aria-label="Cerrar">×</button></div>'+
    '<div class="sub">'+SAL_T[k][1]+'</div>'+
    '<div style="display:flex;flex-direction:column;gap:12px">'+(rows||'<div class="empty">Todavía no hay ninguno.</div>')+'</div>'+
    '<button class="btn ghost" data-action="sal-add" style="align-self:flex-start">+ Añadir</button>'+
-   '<div class="sum"><span class="sub">'+(k==='tax'?'Bruto que tributa: '+eur(c.base):'Total')+'</span><b class="num" id="salTot">'+eur(tot)+'</b></div>'+
+   '<div class="sum"><span class="sub">'+(k==='tax'?'Bruto que tributa: '+eur(c.base)+(c.base>c.baseAll+0.005?' ('+eur(c.base-c.baseAll)+' solo para IRPF)':''):'Total')+'</span><b class="num" id="salTot">'+eur(tot)+'</b></div>'+
    '<div class="actions"><button class="btn primary" data-action="close-sheet">Listo</button></div>';
   $('#overlay').hidden=false;
   if(focusLast){var ins=$('#sheet').querySelectorAll('[data-s="name"]');if(ins.length){ins[ins.length-1].focus();ins[ins.length-1].select();}}
 }
 function salLive(){
   var c=salCalc(),k=salKind,e=$('#salTot');if(e)e.textContent=eur(k==='inc'?c.gross:k==='gas'?c.gas:c.tax);
-  if(k==='tax')sal().tax.forEach(function(t,i){var o=$('#sheet').querySelector('[data-s="out"][data-i="'+i+'"]');if(o)o.textContent=eur(c.base*(+t.value||0)/100);});
+  if(k==='tax')sal().tax.forEach(function(t,i){var o=$('#sheet').querySelector('[data-s="out"][data-i="'+i+'"]');if(o)o.textContent=eur(c.each[i])+(isIrpf(t)&&c.base>c.baseAll+0.005?' · incluye paga extra':'');});
   persist();render();
 }
 
@@ -1638,6 +1646,7 @@ document.addEventListener('click',function(e){
   else if(a==='sal-open'){lastFocus=el;salKind=el.dataset.k;sheetSal();}
   else if(a==='sal-add'){var L=sal()[salKind];L.push(salKind==='tax'?{name:SAL_T.tax[2],mode:'pct',value:''}:salKind==='inc'?{name:SAL_T.inc[2],amount:'',taxed:true}:{name:SAL_T.gas[2],amount:''});persist();render();sheetSal(true);}
   else if(a==='sal-rm'){sal()[salKind].splice(+el.dataset.i,1);persist();render();sheetSal();}
+  else if(a==='sal-tx'){var it=sal().inc[+el.dataset.i];it.tx=el.dataset.v;delete it.taxed;persist();render();sheetSal();}
   else if(a==='sal-mode'){sal().tax[+el.dataset.i].mode=el.dataset.v;persist();render();sheetSal();}
   else if(a==='rep-add'){var lf=Math.max(0,100-repUsed(-1));if(lf>0){sal().rep.push({name:'Nuevo concepto',pct:0});persist();render();var rn=$('#view').querySelectorAll('[data-r="name"]');rn[rn.length-1].focus();rn[rn.length-1].select();}}
   else if(a==='rep-fill'){var SS=sal();if(SS.rep.length){SS.rep[0].pct=(+SS.rep[0].pct||0)+Math.max(0,100-repUsed(-1));persist();render();}}
