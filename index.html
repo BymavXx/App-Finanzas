@@ -410,6 +410,13 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
 .card.hero{background:var(--surface);color:var(--ink)}
 .card.hero .grp{background:var(--surface-2)}
 .netcard{background:linear-gradient(135deg,#2160D4,#173F8C);color:#fff}
+#pinLock{position:fixed;inset:0;z-index:9999;background:var(--bg,#0B1220);display:flex;align-items:center;justify-content:center;padding:24px}
+#pinLock[hidden]{display:none}
+.pin-box{width:100%;max-width:320px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.pin-box h2{margin:6px 0 0}
+.pin-box #pinIn{width:180px;text-align:center;font-size:26px;letter-spacing:10px;margin-top:8px}
+.pin-err{min-height:18px;color:var(--warn)}
+.pin-box .actions{width:100%;justify-content:center}
 </style>
 
 <div class="app">
@@ -1660,7 +1667,7 @@ document.addEventListener('click',function(e){
   else if(a==='rep-rm'){sal().rep.splice(+el.dataset.i,1);persist();render();}
   else if(a==='sal-reset'){state.sal=defaultSal();persist();render();toast('Calculadora reiniciada');}
   else if(a==='setup-again'){confirmSheet('¿Volver a configurar la app?','Se borrará todo lo que tienes en este dispositivo: movimientos, cuentas, reparto, gastos fijos, objetivos, simulación y categorías. Después tendrás que configurarla desde cero. Si quieres conservar algo, descarga antes una copia en Datos.','do-reset-all','Borrar todo y configurar');}
-  else if(a==='do-reset-all'){try{localStorage.removeItem(KEY);localStorage.removeItem(UIKEY);}catch(x){}location.reload();}
+  else if(a==='do-reset-all'){closeSheet();pinGate('reset',function(){try{localStorage.removeItem(KEY);localStorage.removeItem(UIKEY);localStorage.removeItem(PINKEY);}catch(x){}location.reload();},function(){});}
   else if(a==='raise-ask'){askRaise();}
   else if(a==='raise-yes'){doRaise();}
   else if(a==='edit-plan'){openEdit();}
@@ -1685,7 +1692,7 @@ document.addEventListener('click',function(e){
   else if(a==='export-csv'){exportCSV();}
   else if(a==='confirm-import'){applyImport();}
   else if(a==='ask-demo'){confirmSheet('¿Volver a los datos de ejemplo?','Se quitarán tus movimientos importados de este dispositivo. Tu copia descargada no se toca. Descarga una copia antes si quieres conservarlos.','do-demo','Volver al ejemplo');}
-  else if(a==='do-demo'){goDemo();}
+  else if(a==='do-demo'){closeSheet();pinGate('reset',goDemo,function(){});}
   else if(a==='reset'){try{localStorage.removeItem(KEY);}catch(x){}state.plans=defaultPlans();state.goals=defaultGoals();state.cats={};state.extras={};state.filter='all';fx=null;render();toast('Datos de ejemplo restablecidos');}
 });
 document.addEventListener('change',function(e){
@@ -1734,7 +1741,45 @@ document.addEventListener('keydown',function(e){
   if(e.key==='Enter'&&e.target.id==='saveIn'){e.preventDefault();if(wiz)wizNext();else if(saveDraft)askRaise();return;}
   if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('seg')){e.preventDefault();pickSlice(e.target.dataset.id);}
 });
+/* ---------- PIN de acceso ---------- */
+var PINKEY='cuentas-claras-pin-v1',pinFails=0,pinWait=0;
+function pinRec(){try{return JSON.parse(localStorage.getItem(PINKEY)||'null');}catch(e){return null;}}
+function pinHash(salt,pin){var d=new TextEncoder().encode(salt+':'+pin);return crypto.subtle.digest('SHA-256',d).then(function(b){return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');});}
+function pinGate(mode,done,cancel){
+  var L=document.getElementById('pinLock');if(!L){L=document.createElement('div');L.id='pinLock';document.body.appendChild(L);}
+  var step=mode,first='';
+  function draw(msg){
+    var t=step==='create'?['Crea tu PIN','Elige un PIN de 4 a 6 números. Te lo pediré cada vez que abras la app.']:step==='repeat'?['Repite el PIN','Escríbelo otra vez para confirmarlo.']:mode==='reset'?['Introduce tu PIN','Hace falta tu PIN para borrar los datos de la app.']:['Cuentas claras','Introduce tu PIN para entrar.'];
+    L.innerHTML='<div class="pin-box"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'+
+      '<h2>'+t[0]+'</h2><p class="sub">'+t[1]+'</p>'+
+      '<input id="pinIn" class="in num" type="password" inputmode="numeric" autocomplete="off" maxlength="6" aria-label="PIN" placeholder="••••">'+
+      '<div class="sub pin-err" id="pinErr">'+(msg||'')+'</div>'+
+      '<div class="actions">'+(cancel?'<button class="btn" id="pinCancel">Cancelar</button>':'')+'<button class="btn primary" id="pinOk">'+(step==='check'||mode==='reset'?'Entrar':'Siguiente')+'</button></div></div>';
+    if(mode==='reset')L.querySelector('#pinOk').textContent='Borrar';
+    L.hidden=false;var i=L.querySelector('#pinIn');i.focus();
+    i.addEventListener('input',function(){i.value=i.value.replace(/\D/g,'').slice(0,6);});
+    i.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();go();}});
+    L.querySelector('#pinOk').onclick=go;
+    if(cancel)L.querySelector('#pinCancel').onclick=function(){L.hidden=true;L.innerHTML='';cancel();};
+  }
+  function finish(){L.hidden=true;L.innerHTML='';done();}
+  function go(){
+    var v=L.querySelector('#pinIn').value;
+    if(step==='create'){if(!/^\d{4,6}$/.test(v)){draw('El PIN tiene que tener de 4 a 6 números.');return;}first=v;step='repeat';draw();return;}
+    if(step==='repeat'){if(v!==first){step='create';draw('Los PIN no coinciden. Vuelve a empezar.');return;}
+      var salt=Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function(x){return x.toString(16).padStart(2,'0');}).join('');
+      pinHash(salt,v).then(function(h){try{localStorage.setItem(PINKEY,JSON.stringify({salt:salt,hash:h}));}catch(e){}finish();});return;}
+    var now=Date.now();if(now<pinWait){draw('Demasiados intentos. Espera '+Math.ceil((pinWait-now)/1000)+' s.');return;}
+    var r=pinRec();if(!r){finish();return;}
+    pinHash(r.salt,v).then(function(h){
+      if(h===r.hash){pinFails=0;finish();}
+      else{pinFails++;if(pinFails>=5){pinFails=0;pinWait=Date.now()+30000;draw('PIN incorrecto. Demasiados intentos: espera 30 s.');}else draw('PIN incorrecto.');}
+    });
+  }
+  draw();
+}
+function startApp(){if(!state.setup)openOnboarding(false);}
 render();
-if(!state.setup)openOnboarding(false);
+if(pinRec())pinGate('check',startApp);else pinGate('create',startApp);
 })();
 </script>
