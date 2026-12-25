@@ -427,6 +427,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
 .minis.m2{grid-template-columns:1fr 1fr;align-self:flex-start}
 .minis.m2 button{padding:6px 16px}
 .tx-del{margin-left:8px;vertical-align:middle;font-size:16px;width:26px;height:26px}
+#addDate{font-size:14px;padding:0 8px;min-width:0;width:100%}
 </style>
 
 <div class="app">
@@ -985,7 +986,7 @@ function viewGastos(){
     h+='<section class="day"><div class="day-h">'+wd+' '+d+' '+MES3[+p[1]-1]+'</div><div class="card"><ul class="txs">'+days[d].map(function(t){
       var c=catOf(t),s=c&&(sliceById(ym,c)||sliceAny(c));
       var chip=s?'<button class="catchip" data-action="pick-cat" data-tx="'+t.id+'" aria-label="Cambiar categoría"><span class="dot" style="background:'+s.color+'"></span>'+esc(s.name)+(isAuto(t)?' <span class="sub">· auto</span>':'')+'</button>':'<button class="catchip none" data-action="pick-cat" data-tx="'+t.id+'">+ Categorizar</button>';
-      return '<li class="tx"><div><div class="tx-name">'+esc(t.name)+'</div>'+chip+(goalOf(t)?' <span class="sub">· '+esc(goalOf(t).name)+'</span>':'')+(t.manual?' <span class="sub">· a mano</span>':'')+'</div><div class="tx-amt num">'+eur(-t.amount)+delBtn(t)+'</div></li>';
+      return '<li class="tx"><div><div class="tx-name">'+esc(t.name)+'</div>'+chip+(goalOf(t)?' <span class="sub">· '+esc(goalOf(t).name)+'</span>':'')+(t.manual?' <span class="sub">· '+(t.fake?'ficticio':'a mano')+'</span>':'')+'</div><div class="tx-amt num">'+eur(-t.amount)+delBtn(t)+'</div></li>';
     }).join('')+'</ul></div></section>';
   });
   return h;
@@ -998,7 +999,7 @@ function viewIngresos(){
   var h='<div class="sumline"><b class="num">'+eur(tm)+'</b><span class="sub">ingresado en '+ymLabel(ym)+' · '+eur(ty)+' en '+yr+'</span></div>';
   if(!list.length){return h+'<div class="card empty">No hay ingresos en '+ymLabel(ym)+'.</div>';}
   return h+'<section class="card"><ul class="txs">'+list.map(function(t){
-    return '<li class="tx"><div><div class="tx-name">'+esc(t.name)+'</div><div class="sub">'+t.day+' '+MES3[+ym.slice(5)-1]+(t.manual?' · a mano':'')+(isEmergTx(t)?' · <b style="color:#E2584A">Emergencia</b>: sale de tu ahorro, no cuenta como ingreso':'')+'</div></div><div class="tx-amt in num">'+eur(t.amount,true)+delBtn(t)+'</div></li>';}).join('')+'</ul></section>';
+    return '<li class="tx"><div><div class="tx-name">'+esc(t.name)+'</div><div class="sub">'+t.day+' '+MES3[+ym.slice(5)-1]+(t.manual?' · '+(t.fake?'ficticio':'a mano'):'')+(isEmergTx(t)?' · <b style="color:#E2584A">Emergencia</b>: sale de tu ahorro, no cuenta como ingreso':'')+'</div></div><div class="tx-amt in num">'+eur(t.amount,true)+delBtn(t)+'</div></li>';}).join('')+'</ul></section>';
 }
 function tripTx(g,ym){
   var l=TX.filter(function(t){var x=goalOf(t);return x&&x.id===g.id&&t.ym<=ym;}).sort(function(a,b){return dateOf(b)<dateOf(a)?-1:1;});
@@ -1276,10 +1277,14 @@ function openAdd(){
    '<div class="sub">Para probar la app o apuntar algo que no viene en el extracto.</div>'+
    '<span class="minis m2" role="group" aria-label="Tipo"><button data-action="add-type" data-v="out" aria-pressed="true">Gasto</button><button data-action="add-type" data-v="in" aria-pressed="false">Ingreso</button></span>'+
    '<div class="field"><label for="addName" class="sub">Concepto</label><span style="width:180px;flex:none"><input id="addName" class="in" maxlength="60" placeholder="Ej: Nómina, Mercadona"></span></div>'+
-   '<div class="field"><label for="addAmt" class="sub">Importe</label><span class="inwrap" style="width:180px;flex:none"><input id="addAmt" class="in num" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"><span>€</span></span></div>'+
+   '<div class="field"><label for="addAmt" class="sub">Importe</label><span class="inwrap" style="width:150px"><input id="addAmt" class="in num" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"><span>€</span></span></div>'+
    '<div class="field"><label for="addDate" class="sub">Fecha</label><span style="width:180px;flex:none"><input id="addDate" class="in" type="date" value="'+d+'"></span></div>'+
    '<div class="sub" id="addErr" style="color:var(--warn)"></div>'+
    '<div class="actions" style="justify-content:flex-start"><button class="btn primary" data-action="add-save">Añadir movimiento</button></div>'+
+   '<div class="label">Gastos ficticios</div>'+
+   '<div class="sub">Crea gastos inventados pero realistas (súper, gasolina, restaurantes, suscripciones…) repartidos por '+ymLabel(state.ym)+', para probar la app. Se categorizan solos y salen marcados «ficticio».</div>'+
+   '<div class="field"><label for="fakeN" class="sub">Cuántos gastos</label><span style="width:110px;flex:none"><input id="fakeN" class="in num" type="number" min="1" max="60" step="1" value="15"></span></div>'+
+   '<div class="actions" style="justify-content:flex-start"><button class="btn primary" data-action="fake-gen">Generar gastos</button>'+(TX.some(function(t){return t.fake;})?'<button class="btn danger" data-action="fake-del">Borrar todos los ficticios ('+TX.filter(function(t){return t.fake;}).length+')</button>':'')+'</div>'+
    '<div class="label">Extractos del banco</div>'+
    '<div class="sub">Puedes elegir varios a la vez (CSV o PDF). Se suman a lo que ya tienes sin repetir movimientos, así que puedes subir los de cada semana y el mes se completa: el de la nómina trae el ingreso y los demás, los gastos. «En cuenta» cuadra con el saldo del extracto más reciente.</div>'+
    '<div class="actions" style="justify-content:flex-start"><label class="btn primary">Elegir extractos<input type="file" id="fMulti" multiple accept=".csv,.txt,.pdf,text/csv,text/plain,application/pdf" hidden></label></div>');
@@ -1294,6 +1299,15 @@ function addSave(){
   if(state.mode==='demo'){state.mode='own';state.userTx=[];TX=state.userTx;state.open={ahorro:0,gasto:0};state.cats={};}
   TX.push({id:'m'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),ym:d.slice(0,7),day:+d.slice(8),name:name,amount:Math.round(amt*100)/100,type:addType,cat:null,manual:true});
   state.ym=d.slice(0,7);persist();closeSheet();render();toast((addType==='in'?'Ingreso':'Gasto')+' añadido: '+eur(amt));
+}
+var FAKE=[['Mercadona',25,90],['Carrefour',15,70],['Lidl',10,50],['Plenoil gasolina',35,70],['Repsol',30,65],['Spotify',10.99,10.99],['Netflix',12.99,12.99],['Restaurante La Tasca',18,55],['Bar Manolo',3,15],['Telepizza',14,30],['Glovo',12,35],['Amazon',8,80],['Zara',20,70],['Farmacia',4,25],['Cine Yelmo',7,20],['Gimnasio',30,40],['Renfe',5,30],['Parking centro',2,12],['Primark',10,40],['Starbucks',4,9]];
+function fakeGen(){
+  var n=Math.max(1,Math.min(60,parseInt($('#fakeN').value,10)||15)),ym=state.ym,p=ym.split('-'),dim=new Date(+p[0],+p[1],0).getDate();
+  var lastDay=ym===thisYm()?new Date().getDate():dim;
+  if(state.mode==='demo'){state.mode='own';state.userTx=[];TX=state.userTx;state.open={ahorro:0,gasto:0};state.cats={};}
+  for(var i=0;i<n;i++){var f=FAKE[Math.floor(Math.random()*FAKE.length)],amt=f[1]===f[2]?f[1]:Math.round((f[1]+Math.random()*(f[2]-f[1]))*100)/100;
+    TX.push({id:'f'+Date.now().toString(36)+i+Math.random().toString(36).slice(2,5),ym:ym,day:1+Math.floor(Math.random()*lastDay),name:f[0],amount:amt,type:'out',cat:null,manual:true,fake:true});}
+  persist();closeSheet();render();toast(plural(n,'gasto ficticio creado','gastos ficticios creados')+' en '+ymLabel(ym)+'.');
 }
 function delBtn(t){return t.manual?'<button class="x tx-del" data-action="del-tx" data-id="'+esc(t.id)+'" aria-label="Borrar movimiento">×</button>':'';}
 function importCSV(text){importRows(parseCSV(text));}
@@ -1714,6 +1728,8 @@ document.addEventListener('click',function(e){
   else if(a==='open-add'){openAdd();}
   else if(a==='add-type'){addType=el.dataset.v;document.querySelectorAll('[data-action="add-type"]').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.v===addType));});}
   else if(a==='add-save'){addSave();}
+  else if(a==='fake-gen'){fakeGen();}
+  else if(a==='fake-del'){var k=0;for(var q=TX.length-1;q>=0;q--)if(TX[q].fake){TX.splice(q,1);k++;}persist();closeSheet();render();toast(plural(k,'gasto ficticio borrado','gastos ficticios borrados')+'.');}
   else if(a==='del-tx'){var ix=TX.findIndex(function(t){return t.id===el.dataset.id;});if(ix>=0){TX.splice(ix,1);persist();render();toast('Movimiento borrado');}}
   else if(a==='save-mode'){if(saveDraft&&saveDraft.mode!==el.dataset.v){var lr=lastRule();saveDraft.mode=el.dataset.v;saveDraft.value=saveDraft.raise&&lr.mode===saveDraft.mode?(lr.mode==='pct'?lr.value+5:lr.value+50):SAVE_DEF[saveDraft.mode];
     $('#saveForm').outerHTML=saveForm();saveCheck();$('#sheet').querySelector('[data-action="save-mode"][data-v="'+saveDraft.mode+'"]').focus();}}
