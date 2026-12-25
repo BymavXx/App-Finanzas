@@ -97,6 +97,15 @@ h2{font-family:var(--display);font-size:17px;font-weight:600;margin:0;text-wrap:
 .barnote.over{color:var(--warn);font-weight:600}
 
 /* lists */
+.ysum .head-row{align-items:baseline}
+.ys-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.ys-t{background:rgba(255,255,255,.04);border-radius:12px;padding:10px 12px;min-width:0}
+.ys-t .v{font-size:19px;font-weight:700;margin-top:2px;overflow-wrap:anywhere}
+.ys-t .v.pos{color:#8EE6B4}.ys-t .v.neg{color:#FF8A7A}
+.ys-leg{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:12px;opacity:.75}
+.ys-leg .dot,.ys-list .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.ys-list{list-style:none;margin:12px 0 0;padding:0}
+.ys-list li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .stat-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .stat .v{font-size:22px;font-weight:700;margin-top:4px;overflow-wrap:anywhere}
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
@@ -512,6 +521,7 @@ function monthDiff(a,b){var x=a.split('-'),y=b.split('-');return (+x[0]*12+ +x[1
 function inkOn(hex){var n=parseInt(hex.slice(1),16);var l=(0.299*((n>>16)&255)+0.587*((n>>8)&255)+0.114*(n&255))/255;return l>0.5?'#12161C':'#FFFFFF';}
 function toast(msg){var t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(function(){t.hidden=true;},3200);}
 function clone(o){return JSON.parse(JSON.stringify(o));}
+function cap(x){return x.charAt(0).toUpperCase()+x.slice(1);}
 function plural(n,s,p){return n+' '+(n===1?s:p);}
 
 /* ---------- lógica del reparto ---------- */
@@ -830,20 +840,53 @@ function leisureCard(c,ym){
   return h+'</section>';
 }
 function segHTML(){return '<div class="segc" role="group" aria-label="Periodo"><button data-action="view" data-v="mes" aria-pressed="'+(state.view!=='ano')+'">Mes</button><button data-action="view" data-v="ano" aria-pressed="'+(state.view==='ano')+'">Año</button></div>';}
+function yearStats(yr){
+  var last=yr+'-12',now=thisYm();if(yr===now.slice(0,4))last=now;
+  var r={inc:0,exp:0,save:0,interest:0,emerg:0,fixed:0,months:0,maxM:null,maxE:0,cats:{},last:last};
+  for(var n=1;n<=12;n++){
+    var m=yr+'-'+String(n).padStart(2,'0');if(m>last)break;
+    var c=calc(m),e=expOf(m),inc=incomeOf(m);
+    if(!(inc>0||e>0))continue;
+    r.months++;r.inc+=inc;r.exp+=e;
+    var sr=TX.filter(function(t){return t.ym===m&&isSaveTx(t);}).reduce(function(s,t){return s+t.amount;},0);r.save+=sr>0?sr:c.save;
+    r.emerg+=emergOf(m);r.interest+=balances(m).interest||0;
+    if(e>r.maxE){r.maxE=e;r.maxM=m;}
+    c.items.forEach(function(it){if(it.kind==='save'||it.id===saveId(m))return;var sp=spentFor(it.id,m);if(sp>0){var k=r.cats[it.name]||(r.cats[it.name]={name:it.name,color:it.color,v:0});k.v+=sp;}});
+  }
+  return r;
+}
+function yearSummary(yr){
+  var r=yearStats(yr);
+  if(!r.months)return '<section class="card"><div class="label">Resumen de '+yr+'</div><div class="empty">Aún no hay movimientos en '+yr+'.</div></section>';
+  var net=r.inc-r.exp-r.save,rate=r.inc>0?r.save/r.inc*100:0,cats=Object.keys(r.cats).map(function(k){return r.cats[k];}).sort(function(a,b){return b.v-a.v;});
+  var tile=function(l,v,cls,sub){return '<div class="ys-t"><span class="label">'+l+'</span><div class="v num'+(cls?' '+cls:'')+'">'+v+'</div>'+(sub?'<div class="sub">'+sub+'</div>':'')+'</div>';};
+  var mm=MESES[0].slice(0,3)+' – '+MESES[+r.last.slice(5)-1].slice(0,3).toLowerCase();
+  var h='<section class="card ysum"><div class="head-row"><h2>Resumen de '+yr+'</h2><span class="sub">'+mm+' · '+plural(r.months,'mes','meses')+'</span></div><div class="ys-grid">'+
+    tile('Ingresado',eur(r.inc),'pos')+tile('Gastado',eur(r.exp),'neg')+
+    tile('Ahorrado',ui.card?eur(r.save):MASK,'',pc(rate)+' % de lo ingresado')+tile('Te ha sobrado',eur(net),net<0?'neg':'','ingresado − gastado − ahorrado')+
+    tile('Gasto medio al mes',eur(r.exp/r.months))+tile('Ingreso medio al mes',eur(r.inc/r.months));
+  if(r.interest>0.005)h+=tile('Rentabilidad ganada',ui.card?'+'+eur(r.interest):MASK,'pos');
+  if(r.emerg>0.005)h+=tile('Sacado por emergencias',eur(r.emerg),'neg');
+  h+='</div>';
+  if(r.inc>0){var tot=r.inc,ps=[[r.exp,'#E2584A','Gastado'],[r.save,'#4F8BFF','Ahorrado'],[Math.max(0,net),'#8EE6B4','Sobrante']];
+    h+='<div class="stack" style="margin-top:12px" aria-hidden="true">'+ps.filter(function(x){return x[0]>0;}).map(function(x){return '<i style="flex:'+x[0]+';background:'+x[1]+'"></i>';}).join('')+'</div>'+
+      '<div class="ys-leg">'+ps.map(function(x){return '<span><span class="dot" style="background:'+x[1]+'"></span>'+x[2]+' '+pc(x[0]/tot*100)+' %</span>';}).join('')+'</div>';}
+  if(r.maxM||cats.length)h+='<ul class="ys-list">'+(r.maxM?'<li><span>Mes con más gasto</span><b>'+cap(MESES[+r.maxM.slice(5)-1])+' · '+eur(r.maxE)+'</b></li>':'')+
+    cats.slice(0,3).map(function(k,i){return '<li><span><span class="dot" style="background:'+k.color+'"></span>'+(i?'':'Donde más gastas: ')+esc(k.name)+'</span><b>'+eur(k.v)+'</b></li>';}).join('')+'</ul>';
+  return h+'</section>';
+}
 function viewAnio(){
-  var yr=state.ym.slice(0,4),tot={},order=[],inc=0,exp=0,rows='';
+  var yr=state.ym.slice(0,4),tot={},order=[],inc=0,exp=0,sav=0,rows='';
   for(var n=1;n<=12;n++){
     var m=yr+'-'+String(n).padStart(2,'0'),c=calc(m);
-    var e=TX.filter(function(t){return t.ym===m&&t.type==='out';}).reduce(function(s,t){return s+t.amount;},0);
-    inc+=c.inc;exp+=e;
-    if(c.inc>0||e>0)rows+='<tr><td>'+MESES[n-1]+'</td><td>'+eur(c.inc)+'</td><td>'+(e?eur(-e):'—')+'</td></tr>';
+    var e=expOf(m),mi=incomeOf(m),sr=TX.filter(function(t){return t.ym===m&&isSaveTx(t);}).reduce(function(s,t){return s+t.amount;},0),ms=sr>0?sr:c.save;
+    if(mi>0||e>0){inc+=mi;exp+=e;sav+=ms;rows+='<tr><td>'+cap(MESES[n-1])+'</td><td>'+eur(mi)+'</td><td>'+(e?eur(-e):'—')+'</td><td>'+(ui.card?eur(ms):MASK)+'</td></tr>';}
     c.items.forEach(function(it){var t=tot[it.id];if(!t){t=tot[it.id]={id:it.id,name:it.name,color:it.color,dest:0,spent:0};order.push(it.id);}
       t.name=it.name;t.color=it.color;t.dest+=it.amount;t.spent+=spentFor(it.id,m);});
   }
   if(!inc&&!exp){return '<div class="head-row"><h2>Resumen de '+yr+'</h2></div><div class="card empty">Aún no hay movimientos en '+yr+'. Aquí se irá sumando, mes a mes, todo lo destinado a cada parte.</div>';}
   var dsum=order.reduce(function(s,id){return s+tot[id].dest;},0)||1;
-  var h='<div class="head-row"><h2>Resumen de '+yr+'</h2></div>'+
-    '<div class="stat-row"><div class="card stat"><span class="label">Ingreso del año</span><div class="v num">'+eur(inc)+'</div></div><div class="card stat"><span class="label">Gastado en el año</span><div class="v num">'+eur(exp)+'</div></div></div>'+
+  var h=yearSummary(yr)+
     '<button class="grp" data-action="toggle" data-k="group" aria-expanded="'+ui.group+'"><span class="lname">Desplegar más detalles</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>';
   if(ui.group){
     h+='<section class="card"><div class="label">Destinado a cada parte en '+yr+'</div><div class="stack" aria-hidden="true">'+
@@ -851,8 +894,8 @@ function viewAnio(){
       order.map(function(id){var t=tot[id],av=accum(id,yr+'-12').total;
         return '<div class="yrow"><span class="dot" style="background:'+t.color+'"></span><span><span class="lname">'+esc(t.name)+'</span><br><span class="lsub">'+pc(t.dest/dsum*100)+' % del año · gastado '+eur(t.spent)+' · disponible '+eur(av)+'</span></span><span class="lamt num">'+eur(t.dest)+'</span></div>';}).join('')+'</section>';
   }
-  h+='<section class="card"><div class="label">Mes a mes</div><table class="tbl"><thead><tr><th>Mes</th><th>Ingreso</th><th>Gastado</th></tr></thead><tbody>'+rows+
-    '<tr style="font-weight:600"><td>Total</td><td>'+eur(inc)+'</td><td>'+eur(-exp)+'</td></tr></tbody></table></section>';
+  h+='<section class="card"><div class="label">Mes a mes</div><table class="tbl"><thead><tr><th>Mes</th><th>Ingreso</th><th>Gastado</th><th>Ahorrado</th></tr></thead><tbody>'+rows+
+    '<tr style="font-weight:600"><td>Total</td><td>'+eur(inc)+'</td><td>'+eur(-exp)+'</td><td>'+(ui.card?eur(sav):MASK)+'</td></tr></tbody></table></section>';
   return h+'<p class="note">Las cantidades suman lo destinado cada mes según el reparto que tenías entonces. «Disponible» es lo acumulado a final de año menos lo gastado en cada categoría.</p>';
 }
 function viewResumen(){
@@ -862,7 +905,7 @@ function viewResumen(){
   var pieItems=c.items.concat(c.unassigned>0.005?[{id:'sobra',name:'Sin asignar',color:'#8A94A3',kind:'extra',amount:c.unassigned}]:[]);
   blocks.hero=leisureCard(c,ym);
   blocks.accts='<section class="card accts"><div><div class="label-row"><span class="label">Ahorro</span>'+eyeBtn('card','el saldo de ahorro')+'</div><div class="amt num">'+(ui.card?eur(bal.ahorro):MASK)+'</div>'+(ui.card&&bal.interest>0.005?'<div class="sub" style="color:var(--good)">+'+eur(bal.interest)+' de rentabilidad</div>':'')+'</div>'+
-     '<div><div class="label-row"><span class="label">En cuenta</span></div><div class="amt num"'+(bal.gasto<0?' style="color:var(--warn)"':'')+'>'+eur(bal.gasto)+'</div></div><div class="acc-foot"><button class="btn emerg" data-action="open-emerg">Emergencia</button><span class="sub">'+(curRate()?pc(curRate())+' % anual de rentabilidad':'Saca dinero del ahorro')+'</span></div></section>';
+     '<div><div class="label-row"><span class="label">En cuenta</span></div><div class="amt num"'+(bal.gasto<0?' style="color:var(--warn)"':'')+'>'+eur(bal.gasto)+'</div></div><div class="acc-foot"><button class="btn emerg" data-action="open-emerg">Emergencia</button><span class="sub">Saca dinero del ahorro para imprevistos</span></div></section>';
   if(!pieItems.some(function(i){return i.id===state.sel&&i.amount>0;}))state.sel=null;
   var ch='<section class="card"><div class="head-row"><h2>Reparto del mes</h2><button class="linkbtn strong" data-action="edit-plan">Editar</button></div>'+pieSVG(pieItems,denom,inc,state.sel,exp);
   if(inc>0){
@@ -880,7 +923,7 @@ function viewResumen(){
     ch+='<div class="empty">Todavía no hay ingreso en '+ymLabel(ym)+'. Cuando llegue a tu cuenta, el reparto se calcula solo.</div>';
   }
   blocks.chart=ch+'</section>';
-  var h=segHTML()+blocks.accts+blocks.hero+blocks.chart;
+  var h=segHTML()+blocks.accts+blocks.hero+blocks.chart+yearSummary(ym.slice(0,4));
   if(state.mode==='demo')h+='<p class="note"><button class="linkbtn" data-action="reset">Restablecer datos de ejemplo</button></p>';
   return h;
 }
@@ -1186,6 +1229,7 @@ function confirmSheet(title,text,action,label){
     '<div class="actions"><button class="btn" data-action="close-sheet">Cancelar</button><button class="btn primary" data-action="'+action+'">'+esc(label)+'</button></div>');
 }
 function openData(){
+  setTimeout(rateExample,0);
   var own=state.mode==='own';
   openSheet('<div class="sheet-h"><h2>Ajustes</h2><button class="x" data-action="close-sheet" aria-label="Cerrar">×</button></div>'+
    '<div class="lock"><span class="lt"><span><b>'+(own?'Usando tus datos':'Usando datos de ejemplo')+'</b><br><span class="sub">'+(own?plural(TX.length,'movimiento guardado','movimientos guardados')+' en este dispositivo.':'Importa el CSV de tu banco para empezar con tus movimientos.')+'</span></span></span><button class="btn" data-action="sync">Sincronizar</button></div>'+
@@ -1202,6 +1246,10 @@ function openData(){
    '<div class="field"><label for="oAh" class="sub">Cuenta de ahorro</label><span class="inwrap" style="width:150px"><input id="oAh" class="in num" type="number" step="0.01" inputmode="decimal" value="'+state.open.ahorro+'"><span>€</span></span></div>'+
    '<div class="field"><label for="oGa" class="sub">Cuenta corriente</label><span class="inwrap" style="width:150px"><input id="oGa" class="in num" type="number" step="0.01" inputmode="decimal" value="'+state.open.gasto+'"><span>€</span></span></div>'+
    '<div class="sub" id="dErr" style="color:var(--warn)" hidden></div>'+
+   '<div class="label">Rentabilidad de la cuenta de ahorro</div>'+
+   '<div class="field"><label for="rateIn" class="sub">% anual. Cada mes se suma la doceava parte sobre lo que tienes ahorrado.</label><span class="inwrap" style="width:110px;flex:none"><input id="rateIn" class="in num" type="number" min="0" step="0.01" inputmode="decimal" value="'+curRate()+'"><span>%</span></span></div>'+
+   '<div class="sub" id="rateEx"></div>'+
+
    '<div class="label">Configuración</div>'+
    '<div class="actions" style="justify-content:flex-start"><button class="btn" data-action="setup-again">Volver a configurar la app</button></div>'+
    '<div class="note">Todo se guarda solo en este dispositivo. No se envía a ningún servidor.</div>'+
@@ -1403,14 +1451,10 @@ function emergList(){var em=TX.filter(isEmergTx).sort(function(a,b){return dateO
   return em.length?'<div class="label">Sacado del ahorro: '+eur(tot)+'</div><ul class="txs">'+em.map(function(t){return '<li class="tx"><div class="tx-name">'+esc(t.name)+'<div class="sub">'+fd(dateOf(t))+'</div></div><div class="tx-amt num">'+eur(t.amount)+'</div></li>';}).join('')+'</ul>':'<div class="note">'+((state.emerg||'').trim()?'Ningún ingreso de tus extractos coincide con este texto todavía.':'Pon el texto para que la app reconozca la transferencia.')+'</div>';}
 function openEmerg(){
   openSheet('<div class="sheet-h"><h2>Emergencia</h2><button class="x" data-action="close-sheet" aria-label="Cerrar">×</button></div>'+
-   '<div class="sub">Si necesitas sacar dinero de tu cuenta de ahorro, haz la transferencia desde tu banco a tu cuenta del día a día. Al importar el extracto, la app la reconoce con este texto, la resta de Ahorro y no la cuenta como ingreso del mes.</div>'+
+   '<div class="sub">Para imprevistos: si necesitas sacar dinero de tu cuenta de ahorro, haz la transferencia desde tu banco a tu cuenta del día a día. Al importar el extracto, la app la reconoce con este texto, la resta de Ahorro y no la cuenta como ingreso del mes.</div>'+
    '<div class="field"><label for="emergIn" class="sub">Detalle/concepto o titular con el que llega</label><span style="width:160px;flex:none"><input id="emergIn" class="in" maxlength="80" placeholder="Ej: Destinatario/Concepto" value="'+esc(state.emerg||'')+'"></span></div>'+
    '<div id="emergList">'+emergList()+'</div>'+
-   '<div class="label">Rentabilidad de la cuenta de ahorro</div>'+
-   '<div class="field"><label for="rateIn" class="sub">% anual. Cada mes se suma la doceava parte sobre lo que tienes ahorrado.</label><span class="inwrap" style="width:110px;flex:none"><input id="rateIn" class="in num" type="number" min="0" step="0.01" inputmode="decimal" value="'+curRate()+'"><span>%</span></span></div>'+
-   '<div class="sub" id="rateEx"></div>'+
    '<div class="actions"><button class="btn primary" data-action="close-sheet">Listo</button></div>');
-  rateExample();
 }
 function rateExample(){var e=$('#rateEx');if(!e)return;var r=curRate(),b=balances(state.ym).ahorro;e.textContent=r>0?'Con '+eur(b)+' ahorrados, el mes que viene se suman '+eur(b*r/1200)+'. Un cambio vale desde el mes siguiente.':'Sin rentabilidad.';}
 function openRaise(){
@@ -1641,7 +1685,7 @@ document.addEventListener('change',function(e){
 document.addEventListener('input',function(e){
   var t=e.target;
   if(t.id==='saveDestIn'){state.saveDest=t.value;persist();return;}
-  if(t.id==='emergIn'){state.emerg=t.value;persist();render();var el=$('#emergList');if(el)el.innerHTML=emergList();rateExample();return;}
+  if(t.id==='emergIn'){state.emerg=t.value;persist();render();var el=$('#emergList');if(el)el.innerHTML=emergList();return;}
   if(t.id==='rateIn'){var rv=parseFloat(t.value);setRate(isNaN(rv)||rv<0?0:rv);persist();render();rateExample();return;}
   if(t.id==='wRate'){if(wiz){wiz.rate=t.value;wizGate();}return;}
   if(salKind&&t.dataset.s&&t.dataset.s!=='taxed'){var it=sal()[salKind][+t.dataset.i];
