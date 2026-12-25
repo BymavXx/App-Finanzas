@@ -417,6 +417,11 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
 .pin-box #pinIn{width:180px;text-align:center;font-size:26px;letter-spacing:10px;margin-top:8px}
 .pin-err{min-height:18px;color:var(--warn)}
 .pin-box .actions{width:100%;justify-content:center}
+.card.hero .hero-v.hpos{color:#8EE6B4}.card.hero .hero-v.hneg{color:#FF6B5E}
+.debt{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,107,94,.12);border:1px solid rgba(255,107,94,.35);font-size:14px}
+.debt ul{list-style:none;margin:8px 0 0;padding:0}
+.debt li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid rgba(255,255,255,.08)}
+.debt li b{color:#FF8A7A}.debt .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
 </style>
 
 <div class="app">
@@ -844,9 +849,14 @@ function leisureCard(c,ym){
   var unc=TX.filter(function(t){return t.ym===ym&&t.type==='out'&&!catOf(t);}).length;
   var spent=list.reduce(function(s,t){return s+t.amount;},0),acc=accum(it.id,ym).total,left=acc,neg=left<0;
   var carry=acc-it.amount+spent,pool=carry+it.amount,ratio=pool>0?Math.min(100,spent/pool*100):(spent>0?100:0),bal=pool;
-  var h='<section class="card hero"><span class="label">Te quedan para gastar</span><div class="hero-v num'+(neg?' neg':'')+'">'+eur(left)+'</div>'+
+  var h='<section class="card hero"><span class="label">Te quedan para gastar</span><div class="hero-v num '+(neg?'hneg':'hpos')+'">'+eur(left)+'</div>'+
     '<div class="bar" role="img" aria-label="Gastado el '+pc(ratio)+' por ciento"><i style="width:'+ratio+'%;background:#8EE6B4"></i></div>'+
     '<div class="sub">de '+eur(pool)+' en '+esc(it.name)+(Math.abs(carry)>0.005?': '+eur(it.amount)+' de este mes '+(carry>0?'+ ':'− ')+eur(Math.abs(carry))+' de meses anteriores':' este mes')+'</div>';
+  if(neg){
+    var ps=c.items.filter(function(i){return i.kind==='pct'&&(+i.value||0)>0;}),ws=ps.reduce(function(s,i){return s+(+i.value||0);},0),def=-left;
+    h+='<div class="debt"><div class="debt-h">Te has pasado <b class="num">'+eur(def)+'</b>. '+(ws>0?'Lo cubres con tus otros apartados, según su %:':'No tienes apartados en % para cubrirlo.')+'</div>'+
+      (ws>0?'<ul>'+ps.map(function(i){var w=(+i.value||0)/ws;return '<li><span><span class="dot" style="background:'+i.color+'"></span>'+esc(i.name)+' <span class="sub">'+pc(w*100)+' %</span></span><b class="num">−'+eur(def*w)+'</b></li>';}).join('')+'</ul>':'')+'</div>';
+  }
   if(list.length){
     h+='<button class="grp" data-action="toggle" data-k="leis" aria-expanded="'+ui.leis+'"><span class="lname">'+(ui.leis?'Ocultar gastos':'Ver cada gasto')+'</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>';
     if(ui.leis){
